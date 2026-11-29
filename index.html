@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="./assets/styles.css?v=20261012.1">
   <link rel="stylesheet" href="./assets/photo-cinema.css?v=20260925.1">
   <link rel="stylesheet" href="./assets/site-bgm.css?v=20261015.1">
-  <link rel="stylesheet" href="./assets/editorial.css?v=20261015.2">
+  <link rel="stylesheet" href="./assets/editorial.css?v=20261129.1">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <title>Sehuri 的旅行足迹｜城市与旅行记忆</title>
   <link rel="stylesheet" href="./assets/hundred-cities.css">
@@ -60,7 +60,24 @@
         <div class="hero-copy">
           <p class="eyebrow">MY TRAVEL MAP</p>
           <h1 id="hero-title"><span>把世界，</span><span>走成自己的地图。</span></h1>
-          <p class="hero-intro" id="hero-summary" aria-live="polite">每一站都有故事，每一次出发都值得被记住。</p>
+          <p class="hero-intro">这里记录我去过的城市和景点，也帮你寻找下一次出发的灵感。</p>
+          <nav class="home-start" aria-label="首页浏览入口">
+            <a class="home-start-link home-start-link--map" id="home-start-map" href="#map-section" data-home-tab-target="journeys" data-scroll-target="#map-section">
+              <span class="ui-icon icon-pin home-start-icon" aria-hidden="true"></span>
+              <span><strong>看看去过哪里</strong><span class="home-start-description">在地图上看已到访城市</span></span>
+              <span class="ui-icon icon-arrow home-start-arrow" aria-hidden="true"></span>
+            </a>
+            <a class="home-start-link" id="home-start-journals" href="./journals.html">
+              <span class="ui-icon icon-photo home-start-icon" aria-hidden="true"></span>
+              <span><strong>翻开景点手记</strong><span class="home-start-description">看照片，读到访感受</span></span>
+              <span class="ui-icon icon-arrow home-start-arrow" aria-hidden="true"></span>
+            </a>
+            <a class="home-start-link" id="home-start-discover" href="./discover.html">
+              <span class="ui-icon home-start-icon home-start-icon--discover" aria-hidden="true"></span>
+              <span><strong>寻找下一站</strong><span class="home-start-description">按出发地和天数找目的地</span></span>
+              <span class="ui-icon icon-arrow home-start-arrow" aria-hidden="true"></span>
+            </a>
+          </nav>
           <a class="sr-only" id="latest-journey-link" href="#journey-archive">最新旅程</a><span class="sr-only"><strong id="year-count">—</strong> 个旅行年份</span>
         </div>
       </div>
@@ -81,7 +98,7 @@
       </div>
     </section>
 
-    <section class="map-section section-shell" id="map-section" aria-labelledby="map-title">
+    <section class="map-section section-shell" id="map-section" aria-labelledby="map-title" tabindex="-1">
       <div class="section-heading map-heading">
         <div>
           <h2 id="map-title">把旅程摊开来看</h2>
@@ -558,6 +575,6 @@
   <script src="./assets/site-bgm-config.js?v=20260925.2"></script>
   <script src="./assets/site-bgm.js?v=20261015.1"></script>
   <script src="./assets/hundred-cities.js"></script>
-  <script src="./assets/app.js?v=20261123.2"></script>
+  <script src="./assets/app.js?v=20261129.1"></script>
 </body>
 </html>

@@ -153,7 +153,6 @@
     update("#route-city-count", items.length);
     update("#route-country-count", new Set(items.map((visit) => visit.country)).size);
     document.querySelector("#journey-count").textContent = journeys.length;
-    document.querySelector("#hero-summary").textContent = `${uniqueCityVisits(visits).length} 座城市，${countries.size} 个国家，每一站都有故事。`;
     document.querySelector("#map-result-count").textContent = `${cityTotal} 座城市 · ${items.length} 次到访`;
   }
 
@@ -1950,6 +1949,29 @@
     });
   }
 
+  function isPlainLinkClick(event) {
+    return !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+  }
+
+  function initializeHomeStartLinks() {
+    const links = document.querySelectorAll(".home-start-link");
+    links.forEach(link => {
+      link.addEventListener("click", event => {
+        if (isPlainLinkClick(event)) history.replaceState({ ...history.state, homeStartLink: link.id }, "");
+      });
+    });
+    const restoreFocus = () => {
+      const link = document.getElementById(history.state?.homeStartLink);
+      if (link?.getClientRects().length) link.focus({ preventScroll: true });
+    };
+    window.addEventListener("popstate", event => {
+      if (event.state?.homeStartLink === "home-start-map") restoreFocus();
+    });
+    window.addEventListener("pageshow", event => {
+      if (event.persisted || performance.getEntriesByType("navigation")[0]?.type === "back_forward") restoreFocus();
+    });
+  }
+
   function initializeHomeTabs() {
     const tabs = [...document.querySelectorAll("[data-home-tab]")];
     const panels = {
@@ -1968,7 +1990,7 @@
       Object.entries(panels).forEach(([panelName, panel]) => {
         panel.hidden = panelName !== name;
       });
-      setMapMode(name);
+      if (mapMode !== name) setMapMode(name);
       document.querySelectorAll('[data-home-tab-target="wishlist"]').forEach(link => {
         if (name === "wishlist") link.setAttribute("aria-current", "location");
         else link.removeAttribute("aria-current");
@@ -2002,11 +2024,16 @@
 
     document.querySelectorAll("[data-home-tab-target]").forEach((link) => {
       link.addEventListener("click", (event) => {
+        const scrollTarget = link.dataset.scrollTarget || "#top";
+        if (scrollTarget === "#map-section") {
+          if (isPlainLinkClick(event)) {
+            activateTab(link.dataset.homeTabTarget, { scrollTarget });
+            document.querySelector(scrollTarget).focus({ preventScroll: true });
+          }
+          return;
+        }
         event.preventDefault();
-        activateTab(link.dataset.homeTabTarget, {
-          scroll: true,
-          scrollTarget: link.dataset.scrollTarget || "#top"
-        });
+        activateTab(link.dataset.homeTabTarget, { scroll: true, scrollTarget });
       });
     });
 
@@ -2309,5 +2336,6 @@
     syncCityFromUrl();
   }
 
+  initializeHomeStartLinks();
   initialize();
 })();
