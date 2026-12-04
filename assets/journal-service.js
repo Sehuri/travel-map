@@ -4,28 +4,46 @@
  const urls=new Set();
  const check=r=>{if(r.error)throw r.error;return r.data;};
  const one=r=>{const d=check(r);return Array.isArray(d)?d[0]:d;};
- async function init(){
+ async function init({publicOnly=false}={}){
   const c=window.SUPABASE_CONFIG;
   if(!window.supabase?.createClient||!c?.url||!c.publishableKey)throw new Error('手记服务暂时无法连接，请检查网络后重试。');
   // Private media must be checked against current RLS on every read, including
   // after a published entry is withdrawn. Do not reuse a cached storage response.
-  client=window.supabase.createClient(c.url,c.publishableKey,{global:{fetch:(input,options)=>fetch(input,{...options,cache:'no-store'})}});
+  client=window.supabase.createClient(c.url,c.publishableKey,{
+   global:{fetch:(input,options)=>fetch(input,{...options,cache:'no-store'})},
+   ...(publicOnly?{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}}:{})
+  });
+  owner=false;
+  if(publicOnly)return {owner};
   const session=check(await client.auth.getSession())?.session;
   if(session?.user&&!session.user.is_anonymous){const r=await client.rpc('is_current_user_owner');owner=!r.error&&r.data===true;}
   client.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT')location.reload();});
   return {owner};
+ }
+ async function importedThemes(ids){
+  if(!ids.length)return [];
+  const result=await client.from('journal_theme_backfill').select('version_id,primary_theme,secondary_theme').in('version_id',ids);
+  if(['42P01','PGRST205'].includes(result.error?.code))return [];
+  return check(result)||[];
+ }
+ function versionContent(content={},fallback=null){
+  if('primary_theme' in content||'secondary_theme' in content||!fallback)return content;
+  return {...content,primary_theme:fallback.primary_theme??null,secondary_theme:fallback.secondary_theme??null};
  }
  async function records(mine=false){
   if(mine&&!owner)throw new Error('当前账号无权访问我的记录');
   const entries=check(await client.from(mine?'journal_entries':'journal_public_entries').select('*'));
   if(!entries.length)return [];
   const ids=entries.map(e=>e.published_version_id).filter(Boolean);
-  const versions=ids.length?check(await client.from('journal_versions').select('*').in('id',ids)):[];
-  const drafts=mine?check(await client.from('journal_drafts').select('*')):[];
-  const places=check(await client.from('journal_places').select('*'));
+  const [versions,drafts,places,imports]=await Promise.all([
+   ids.length?client.from('journal_versions').select('*').in('id',ids).then(check):[],
+   mine?client.from('journal_drafts').select('*').then(check):[],
+   client.from('journal_places').select('*').then(check),importedThemes(ids)
+  ]);
+  const themeByVersion=new Map(imports.map(row=>[row.version_id,row]));
   return entries.map(e=>{
    const draft=drafts.find(d=>d.entry_id===e.id),v=versions.find(v=>v.id===e.published_version_id),visible=v||draft;
-   return visible?{...e,place:places.find(p=>p.id===visible.place_id),content:visible.content,draft,version:v}:null;
+   return visible?{...e,place:places.find(p=>p.id===visible.place_id),content:versionContent(visible.content,themeByVersion.get(v?.id)),draft,version:v}:null;
   }).filter(j=>j?.place);
  }
  async function detail(id,editing=false,{publicOnly=false}={}){
@@ -38,9 +56,11 @@
   const d=editing?one(await client.from('journal_drafts').select('*').eq('entry_id',id).maybeSingle()):null;
   const v=entry.published_version_id?one(await client.from('journal_versions').select('*').eq('id',entry.published_version_id).maybeSingle()):null;
   const current=d||v;if(!current)return null;
+  const imported=v?(await importedThemes([v.id]))[0]:null;
+  const content=versionContent(current.content,v?versionContent(v.content,imported):null);
   const place=one(await client.from('journal_places').select('*').eq('id',current.place_id).maybeSingle());
   const placeEditable=editing&&owner&&place?check(await client.rpc('journal_place_editable',{p_place_id:place.id,p_entry_id:id})):false;
-  return place?{...entry,content:current.content,place,placeEditable,draft:d,version:v,publishedVisibility:entry.visibility,visibility:d?.visibility||entry.visibility}:null;
+  return place?{...entry,content,place,placeEditable,draft:d,version:v,publishedVisibility:entry.visibility,visibility:d?.visibility||entry.visibility}:null;
  }
  async function places(){return check(await client.from('journal_places').select('*').order('name'));}
  async function save(j){return one(await client.rpc('journal_save_draft',{p_id:j.id,p_place_id:j.place.id,p_place:j.place,p_content:j.content,p_visibility:j.visibility,p_revision:j.revision}));}
@@ -101,7 +121,7 @@
   const engine=window.TRAVEL_VISIT_ENGINE;
   if(!engine)throw new Error('城市筛选暂时不可用，请刷新页面后重试。');
   return engine.uniqueCities(engine.mergeCityVisits(window.TRAVEL_DATA?.visits||[],rows,[]))
-   .map(c=>({name:c.name,country:c.country,region:c.region}))
+   .map(c=>({name:c.name,country:c.country,region:c.region,coverUrl:c.coverUrl}))
    .sort((a,b)=>a.name.localeCompare(b.name,'zh-CN'));
  }
  async function linked(id){const j=check(await client.rpc('journal_linked_journey',{p_id:id}));if(!j)return null;if(j.builtin){const base=window.TRAVEL_DATA?.journeys?.find(b=>b.slug===j.slug);return base?{slug:base.slug,title:base.title}:null;}return j;}

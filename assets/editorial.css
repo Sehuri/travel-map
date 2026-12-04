@@ -386,3 +386,5 @@
 .editorial-home footer{flex-direction:column;padding:24px 20px;font-size:12px}
 }
 @media(prefers-reduced-motion:reduce){.editorial-home *,.editorial-home *::before,.editorial-home *::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+.editorial-home .home-theme-explore{margin-top:8px}

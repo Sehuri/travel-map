@@ -12,8 +12,8 @@
   trigger.hidden=false;
   const marked=()=>new URL(location.href).searchParams.get('updates')==='1';
   const listURL=()=>{const u=new URL(location.href);u.searchParams.delete('updates');return u;};
-  const storageKey=()=>{const u=new URL('./journals.html',location.href);for(const k of ['q','region','city','year','kind','sort']){const v=snapshot.filters[k];if(v&&!(k==='sort'&&v==='visit'))u.searchParams.set(k,v);}return `journal-updates:${u.pathname}${u.search}`;};
-  const key=()=>JSON.stringify(['q','region','city','year','kind','sort'].map(k=>snapshot.filters[k]||(k==='sort'?'visit':'')));
+  const storageKey=()=>{const u=new URL('./journals.html',location.href);for(const k of ['q','region','city','year','kind','theme','sort']){const v=snapshot.filters[k];if(v&&!(k==='sort'&&v==='visit'))u.searchParams.set(k,v);}return `journal-updates:${u.pathname}${u.search}`;};
+  const key=()=>JSON.stringify(['q','region','city','year','kind','theme','sort'].map(k=>snapshot.filters[k]||(k==='sort'?'visit':'')));
   function stored(){try{const p=JSON.parse(sessionStorage.getItem(storageKey()));return p&&Number.isFinite(p.top)&&p.top>=0&&Number.isFinite(p.y)&&p.y>=0?p:null;}catch{return null;}}
   function remember(){
    if(!dialog.open)return;
@@ -72,7 +72,7 @@
    if(!dialog.open)return;
    const before=position(),nextKey=key(),changed=nextKey!==lastKey;
    if(changed){pendingPosition=null;lastId=null;expanded=false;}lastKey=nextKey;
-   range.textContent=`当前范围：${U.range(snapshot.filters,E.kinds)}`;range.classList.toggle('is-expanded',expanded);
+   range.textContent=`当前范围：${U.range(snapshot.filters,E.kinds,E.themes)}`;range.classList.toggle('is-expanded',expanded);
    rangeToggle.textContent=expanded?'收起当前范围':'展开当前范围';rangeToggle.setAttribute('aria-expanded',String(expanded));
    content.replaceChildren();count.textContent='';content.setAttribute('aria-busy','false');
    const cityPending=snapshot.filters.city&&snapshot.cityState==='loading';
@@ -84,7 +84,7 @@
     const records=snapshot.cityUnavailable?[]:E.filter(snapshot.records,{...snapshot.filters,sort:'updated',status:'',visibility:''}),groups=U.groups(records);
     const total=groups.reduce((n,g)=>n+g.items.length,0);count.textContent=`${total} 篇手记`;lastDay=U.dayKey();
     if(!total){
-     const filtered=Boolean(snapshot.filters.q?.trim()||['region','city','year','kind'].some(k=>snapshot.filters[k]));
+     const filtered=Boolean(snapshot.filters.q?.trim()||['region','city','year','kind','theme'].some(k=>snapshot.filters[k]));
      notice(filtered?'当前筛选下暂无手记更新':'还没有公开的手记更新',filtered?'可以清除筛选，看看其他公开手记。':'之后公开发布的手记会显示在这里。',filtered?()=>{pendingPosition=null;lastId=null;clearFilters();close.focus({preventScroll:true});}:()=>requestClose(),filtered?'清除筛选，查看全部':'关闭面板，返回浏览');
     }
     for(const group of groups){

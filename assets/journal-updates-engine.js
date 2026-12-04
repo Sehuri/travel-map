@@ -42,8 +42,8 @@
   }
   return [...result.values()];
  }
- function range(filters,kinds={}){
-  return [filters.city&&`城市：${filters.city}`,filters.region&&`国家 / 地区：${filters.region}`,filters.year&&`到访年份：${filters.year}`,filters.kind&&`类型：${kinds[filters.kind]||filters.kind}`,filters.q?.trim()&&`搜索：${filters.q.trim()}`].filter(Boolean).join(' · ')||'全部公开手记';
+ function range(filters,kinds={},themes={}){
+  return [filters.city&&`城市：${filters.city}`,filters.region&&`国家 / 地区：${filters.region}`,filters.year&&`到访年份：${filters.year}`,filters.theme&&`主题：${themes[filters.theme]||filters.theme}`,filters.kind&&`类型：${kinds[filters.kind]||filters.kind}`,filters.q?.trim()&&`搜索：${filters.q.trim()}`].filter(Boolean).join(' · ')||'全部公开手记';
  }
  return {zone,timestamp,clock,dayKey,ordered,groups,range};
 });

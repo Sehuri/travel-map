@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="按主题浏览已到访城市，找到这座城的公开手记与相册。">
+  <link rel="icon" href="./assets/favicon-fuji.png">
+  <link rel="stylesheet" href="./assets/styles.css?v=20261012.1">
+  <link rel="stylesheet" href="./assets/editorial.css?v=20261204.1">
+  <link rel="stylesheet" href="./assets/journals.css?v=20261204.1">
+  <title>按主题探索｜Sehuri 的旅行足迹</title>
+</head>
+<body class="editorial-home journal-page">
+  <a class="skip-link" href="#journal-main">跳到主题探索</a>
+  <div id="journal-navigation"></div>
+  <main id="journal-main" data-page="explore">
+    <section class="journal-intro">
+      <div class="journal-width journal-intro-row">
+        <div><h1>按主题探索</h1><p>选一个主题，沿着已到访的城市翻开手记。</p></div>
+        <a class="journal-outline" href="./journals.html">浏览景点手记</a>
+      </div>
+    </section>
+    <section class="journal-width journal-list-area" aria-label="城市与主题手记">
+      <div class="theme-controls">
+        <label>主题<select id="theme-select" disabled><option value="">全部主题</option></select></label>
+        <button id="theme-clear" type="button" disabled>清除主题</button>
+      </div>
+      <p id="journal-status" role="status">正在读取已到访城市和公开手记…</p>
+      <button id="journal-retry" type="button" hidden>重新加载</button>
+      <div id="theme-results"></div>
+    </section>
+  </main>
+  <footer class="journal-footer">SEHURI · 旅行足迹</footer>
+  <script src="./assets/vendor/supabase-js/2.57.4/supabase.js"></script>
+  <script src="./assets/supabase-config.js"></script>
+  <script src="./assets/data.js?v=20261120.3"></script>
+  <script src="./assets/photos.js"></script>
+  <script src="./assets/photo-previews.js?v=20261123.2"></script>
+  <script src="./assets/photo-preview.js?v=20261124.1"></script>
+  <script src="./assets/visit-engine.js?v=20261113.1"></script>
+  <script src="./assets/journal-engine.js?v=20261204.1"></script>
+  <script src="./assets/journal-service.js?v=20261204.1"></script>
+  <script src="./assets/journal-themes-page.js?v=20261204.1"></script>
+  <script src="./assets/journals.js?v=20261204.1"></script>
+</body>
+</html>

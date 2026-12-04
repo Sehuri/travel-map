@@ -26,6 +26,9 @@ window.initializeJournalEditor=async function({E,S,node,link,btn,modal,status,fa
  field(visitGrid,'title','手记标题','text',null,true).maxLength=240;
  field(visitGrid,'visit_date','到访日期（可选）','date');
  field(visitGrid,'rating','我的评分（可选）','select',[['','暂不评分'],...Array.from({length:10},(_,i)=>[String(i+1),`${i+1} / 10`])]);
+ const themeOptions=Object.entries(E.themes);
+ field(visitGrid,'primary_theme','主主题（发布必选）','select',[['','选择主主题'],...themeOptions]);
+ field(visitGrid,'secondary_theme','副主题（可选）','select',[['','无副主题'],...themeOptions]);
  field(visitGrid,'body','我的感受','textarea',null,true);
  field(visitGrid,'tags','标签（逗号分隔，最多 20 个）','text',null,true).maxLength=820;
  field(visitGrid,'revisit','再访意愿（可选）','select',[['','暂不填写'],['yes','还想再去一次'],['maybe','也许会再访'],['no','暂时不再访']]);
@@ -54,13 +57,13 @@ window.initializeJournalEditor=async function({E,S,node,link,btn,modal,status,fa
  function setPlace(){for(const [k,input]of Object.entries(placeInputs)){input.value=j.place[k]??'';input.disabled=!creating||busy;}picker.value=creating?'new':j.place.id;copyPlace.hidden=creating&&j.revision===0;placeHelp.textContent=creating?'正在填写本篇地点资料；尚未被其他手记或发布版本引用前，可继续补充地点资料并保留同一 ID。':'现有地点档案只读；本篇编辑不会覆盖其他到访。需要调整时可复制为新档案。';}
  picker.onchange=()=>{creating=picker.value==='new';j.place=creating?{id:crypto.randomUUID(),name:'',country:'',location:'',kind:'other',longitude:null,latitude:null,city_name:null,attraction_id:null}:available.find(p=>p.id===picker.value);setPlace();change();};
  searchPlace.oninput=()=>{const selected=picker.value,q=searchPlace.value.trim().toLocaleLowerCase();picker.replaceChildren(new Option('新建地点','new'));available.filter(p=>p.id===selected||[p.name,p.country,p.location].join(' ').toLocaleLowerCase().includes(q)).forEach(p=>picker.add(new Option(`${p.name} · ${p.country} · ${p.location}`,p.id)));picker.value=selected;};
- setPlace();for(const key of ['title','visit_date','rating','body','revisit','journey_slug'])form.elements[key].value=j.content[key]??'';form.elements.tags.value=(j.content.tags||[]).join('，');visibility.value=j.visibility;labels();
+ setPlace();for(const key of ['title','visit_date','rating','primary_theme','secondary_theme','body','revisit','journey_slug'])form.elements[key].value=j.content[key]??'';form.elements.tags.value=(j.content.tags||[]).join('，');visibility.value=j.visibility;labels();
  const initialMedia=await S.media((j.content.photos||[]).map(p=>p.id));queue=(j.content.photos||[]).map(p=>({id:p.id,media:initialMedia.find(m=>m.id===p.id),caption:p.caption||'',state:'ready'}));
  function collect(){
   if(creating){const p={...j.place};for(const [key,input]of Object.entries(placeInputs))p[key]=['longitude','latitude'].includes(key)?(input.value===''?null:Number(input.value)):input.value.trim()||(['city_name','attraction_id'].includes(key)?null:'');
    j.place=p;
   }
-  j.visibility=visibility.value;j.content={title:form.elements.title.value.trim(),visit_date:form.elements.visit_date.value||null,rating:form.elements.rating.value===''?null:Number(form.elements.rating.value),body:form.elements.body.value,tags:form.elements.tags.value.split(/[,，]/).map(t=>t.trim()).filter(Boolean),revisit:form.elements.revisit.value||null,journey_slug:form.elements.journey_slug.value||null,photos:queue.filter(q=>q.state==='ready').map(q=>({id:q.id,caption:q.caption})),cover_id:j.content.cover_id};
+  j.visibility=visibility.value;j.content={title:form.elements.title.value.trim(),visit_date:form.elements.visit_date.value||null,rating:form.elements.rating.value===''?null:Number(form.elements.rating.value),primary_theme:form.elements.primary_theme.value||null,secondary_theme:form.elements.secondary_theme.value||null,body:form.elements.body.value,tags:form.elements.tags.value.split(/[,，]/).map(t=>t.trim()).filter(Boolean),revisit:form.elements.revisit.value||null,journey_slug:form.elements.journey_slug.value||null,photos:queue.filter(q=>q.state==='ready').map(q=>({id:q.id,caption:q.caption})),cover_id:j.content.cover_id};
   if(!j.content.photos.some(p=>p.id===j.content.cover_id))j.content.cover_id=j.content.photos[0]?.id||null;
   return j;
  }
@@ -157,7 +160,7 @@ window.initializeJournalEditor=async function({E,S,node,link,btn,modal,status,fa
  }
  async function previewDraft(){collect();const d=modal('手记预览');const article=node('article');d.append(article);d.showModal();try{await readArticle(article,j,{preview:true});}catch(error){article.append(node('p',`预览读取失败：${error.message}。关闭后可重试，输入仍保留。`,'journal-error'));}for(const q of queue.filter(q=>q.state!=='ready')){const img=node('img');img.src=q.localURL;img.alt='未上传的本地照片';img.style.maxWidth='100%';article.append(img,node('p','本地照片尚未上传，不会随当前草稿公开。'));}}
  async function confirmPublish(){collect();if(queue.some(q=>q.state!=='ready'))throw new Error('有照片尚未上传成功，请先上传、重试或移除失败项');const error=E.validate(j.place,j.content,true);if(error)throw new Error(error);if(!j.content.title){j.content.title=E.title(j.content,j.place);form.elements.title.value=j.content.title;dirty=true;}
-  const d=modal(j.published_version_id?'确认更新发布':'确认发布');d.append(node('p',`标题：${j.content.title}`),node('p',`位置：${j.place.location}`),node('p',`照片：${j.content.photos.length} 张`),node('p',j.visibility==='public'?'公开：正文、评分和所选照片将对访客开放。':'仅自己：保存为已完成的私人记录。'));
+  const d=modal(j.published_version_id?'确认更新发布':'确认发布');d.append(node('p',`标题：${j.content.title}`),node('p',`位置：${j.place.location}`),node('p',`主主题：${E.themes[j.content.primary_theme]}${j.content.secondary_theme?' · 副主题：'+E.themes[j.content.secondary_theme]:''}`),node('p',`照片：${j.content.photos.length} 张`),node('p',j.visibility==='public'?'公开：正文、评分和所选照片将对访客开放。':'仅自己：保存为已完成的私人记录。'));
   const message=node('p');message.className='journal-publish-feedback';message.setAttribute('role','status');d.append(message);
   const confirm=btn(j.published_version_id?'更新发布':'确认发布',async()=>{
    if(busy||confirm.disabled)return;confirm.disabled=true;message.textContent='正在保存并发布，请稍候…';message.classList.remove('journal-error');message.setAttribute('role','status');
