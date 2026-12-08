@@ -156,8 +156,10 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
       await slowMapPage.waitForURL(`${home}#map-section`);
       await slowMapPage.getByText('正在载入高德旅行地图…').waitFor();
       assert(await slowMapPage.locator('#city-search').isVisible());
+      assert.equal(await slowMapPage.getByRole('button', { name: '旅程足迹', pressed: true }).count(), 1);
       releaseMap();
-      await slowMapPage.getByText(/高德地图资源暂时无法载入/).waitFor();
+      await slowMapPage.getByText(/下方时间线仍可继续浏览/).waitFor();
+      assert.equal(await slowMapPage.locator('#world-map').isVisible(), false);
       assert(await slowMapPage.locator('#timeline .city-card').count());
     } finally {
       releaseMap();

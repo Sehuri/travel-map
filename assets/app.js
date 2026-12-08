@@ -55,7 +55,7 @@
   let worldWishlistLayer;
   let worldMarkers = [];
   let worldWishlistMarkers = [];
-  let mapView = "china";
+  let mapView = "province";
   let chinaMarkers = [];
   let wishlistMarkers = [];
   let chinaDistrictLayer;
@@ -863,9 +863,29 @@
     });
   }
 
+  function loadFallbackMapLibrary() {
+    const base = "https://unpkg.com/leaflet@1.9.4/dist/leaflet";
+    const stylesheet = document.createElement("link");
+    stylesheet.rel = "stylesheet";
+    stylesheet.href = `${base}.css`;
+    document.head.append(stylesheet);
+
+    return new Promise((resolve) => {
+      const script = document.createElement("script");
+      function finish(loaded) {
+        window.clearTimeout(timeout);
+        resolve(loaded && Boolean(window.L?.map));
+      }
+      const timeout = window.setTimeout(() => finish(false), 8000);
+      script.src = `${base}.js`;
+      script.onload = () => finish(true);
+      script.onerror = () => finish(false);
+      document.head.append(script);
+    });
+  }
+
   function initializeWorldMap() {
-    if (!window.L) return false;
-    worldMap = L.map("world-map", { zoomControl: true, minZoom: 2, worldCopyJump: true });
+    worldMap = L.map("world-map", { zoomControl: true, minZoom: 2, worldCopyJump: true }).setView([35, 105], 3);
     L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png?key=cb1_2er4_1_991de9fa689e4c42aeee39c4", {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
       subdomains: "abcd",
@@ -912,8 +932,6 @@
       marker.on("click", () => openGuide(destination));
       return { marker, destination };
     });
-    updateWorldMapMode();
-    return true;
   }
 
   function updateWorldMapMode() {
@@ -926,7 +944,7 @@
       ? worldWishlistMarkers
       : worldMarkers.filter(({ visit }) => visibleNames.has(visit.name));
     entries.forEach(({ marker }) => marker.addTo(isWishlist ? worldWishlistLayer : worldJourneyLayer));
-    if (entries.length && mapView === "world" && !document.querySelector("#world-map").hidden) {
+    if (entries.length) {
       worldMap.invalidateSize(false);
       worldMap.fitBounds(L.featureGroup(entries.map(({ marker }) => marker)).getBounds().pad(.04), {
         padding: [28, 28], maxZoom: isWishlist ? 5 : 7, animate: false
@@ -942,29 +960,21 @@
   }
 
   function setMapView(view) {
-    mapView = ["china", "province", "world"].includes(view) ? view : "china";
-    if (mapView === "world" && !worldMap) mapView = "china";
-    document.querySelector("#world-map").hidden = mapView !== "world";
-    document.querySelector("#china-map").hidden = mapView === "world";
+    mapView = view === "china" ? "china" : "province";
     document.querySelectorAll(".map-switch-button").forEach((button) => {
       const active = button.dataset.view === mapView;
       button.classList.toggle("active", active);
       button.setAttribute("aria-pressed", String(active));
     });
-    if (mapView === "world") {
-      worldMap.invalidateSize(false);
-    } else if (chinaMap) {
-      chinaMap.resize();
-    }
+    chinaMap?.resize();
     applyMapMode();
   }
 
   async function initializeMap() {
-    initializeWorldMap();
-    document.querySelectorAll(".map-switch-button").forEach((button) => {
+    const viewButtons = document.querySelectorAll(".map-switch-button");
+    viewButtons.forEach((button) => {
       button.addEventListener("click", () => setMapView(button.dataset.view));
     });
-    setMapView("china");
     const status = document.querySelector("#china-map-status");
     status.textContent = "正在载入高德旅行地图…";
     status.hidden = false;
@@ -974,13 +984,21 @@
       applyMapMode();
       status.hidden = true;
     } catch (error) {
-      status.textContent = `${error.message || "高德地图暂时无法载入。"} ${worldMap ? "已自动切换到全球地图。" : "下方时间线仍可继续浏览。"}`;
-      status.hidden = false;
-      document.querySelectorAll('.map-switch-button[data-view="china"], .map-switch-button[data-view="province"]').forEach((button) => {
+      const message = error.message || "高德地图暂时无法载入。";
+      status.textContent = `${message} 正在尝试载入备用地图。`;
+      viewButtons.forEach((button) => {
         button.disabled = true;
         button.title = "高德地图暂时无法载入";
       });
-      if (worldMap) setMapView("world");
+      if (await loadFallbackMapLibrary()) {
+        document.querySelector("#china-map").hidden = true;
+        document.querySelector("#world-map").hidden = false;
+        initializeWorldMap();
+        applyMapMode();
+        status.textContent = `${message} 正在显示备用足迹地图。`;
+      } else {
+        status.textContent = `${message} 下方时间线仍可继续浏览。`;
+      }
     }
   }
 
@@ -1311,22 +1329,22 @@
     mapRoot.dataset.mapMode = mapMode;
     mapRoot.setAttribute("aria-label", isWishlist ? "想去目的地互动地图" : "旅行城市互动地图");
     document.querySelector("#china-map").setAttribute("aria-label", isWishlist ? "想去目的地高德地图" : mapView === "province" ? "旅程足迹地图：中国按省级地区、海外按国家点亮" : "中国足迹高德地图");
-    document.querySelector("#world-map").setAttribute("aria-label", isWishlist ? "全球想去目的地地图" : "全球旅行足迹地图");
+    document.querySelector("#world-map").setAttribute("aria-label", isWishlist ? "备用愿望地图" : "备用足迹地图");
     document.querySelector("#map-title").textContent = isWishlist ? "把愿望放到地图上" : "把旅程摊开来看";
     document.querySelector("#map-primary-label").textContent = isWishlist
       ? "想去目的地"
-      : mapView === "province"
+      : mapView === "province" && !worldMap
         ? `已点亮 ${getVisibleFootprintRegions().get("中国")?.size || 0} 个省级地区 · ${[...getVisibleFootprintRegions().keys()].filter((country) => country !== "中国").length} 个海外国家`
         : (filtersActive ? `筛选结果 ${uniqueCityVisits(visibleJourneyVisits).length}` : "已到访");
     document.querySelector("#map-secondary-label").textContent = isWishlist ? "当前选择" : "当前城市";
     document.querySelector("#map-primary-dot").className = `legend-dot ${isWishlist ? "wishlist" : "visited"}`;
     document.querySelector("#map-interaction-hint").textContent = isWishlist
       ? "光点越大代表越想去，点击可查看对应旅行攻略"
-      : (mapView === "province"
+      : (mapView === "province" && !worldMap
           ? `中国按省级地区点亮，海外按国家整体点亮${filtersActive ? "；已同步当前筛选" : ""}`
           : filtersActive
           ? `地图已同步展示筛选后的 ${uniqueCityVisits(visibleJourneyVisits).length} 座城市`
-          : (mapView === "world" ? "中国与海外足迹都能在全球地图上查看" : "中国足迹按市域填色，海外足迹以城市光点标记"));
+          : worldMap ? "备用地图以城市光点标记已到访的城市" : "中国足迹按市域填色，海外足迹以城市光点标记");
     if (isWishlist) {
       const missing = wishlist.filter((destination) => !window.TRAVEL_MAP_ENGINE?.getWishlistMapLocation(destination));
       if (missing.length) {
@@ -1335,9 +1353,9 @@
     }
     document.querySelector("#footprint-extremes").hidden = isWishlist || !visibleJourneyVisits.length;
     updateWorldMapMode();
+    if (!chinaMap || worldMap) return;
     refreshChinaDistrictStyles();
     refreshProvinceDistrictStyles();
-    if (!chinaMap) return;
 
     const visibleJourneyNames = new Set(visibleJourneyVisits.map((visit) => visit.name));
     chinaMarkers.forEach(({ marker, visit }) => marker.setMap(
@@ -1348,7 +1366,7 @@
       ? wishlistMarkers
       : chinaMarkers.filter(({ visit }) => visibleJourneyNames.has(visit.name)))
       .map(({ marker }) => marker);
-    // Keep the default China-detail framing; an overseas filter still fits its cities.
+    // Keep China-detail framing; an overseas filter still fits its cities.
     const fittedMarkers = !isWishlist && !filtersActive && mapView === "china"
       ? chinaMarkers.filter(({visit}) => visibleJourneyNames.has(visit.name) && ["中国", "日本"].includes(visit.country)).map(({marker}) => marker)
       : visibleMarkers;
@@ -2120,7 +2138,7 @@
   }
 
   function focusMapCity(visit) {
-    if (mapView === "world" && worldMap) {
+    if (worldMap) {
       worldMap.invalidateSize(false);
       worldMap.setView?.([visit.coord[1], visit.coord[0]], 6, { animate: false });
     } else if (chinaMap) {
@@ -2134,7 +2152,6 @@
     const selected = visibleJourneyVisits.find(item => visitKey(item) === visitKey(visit))
       || visibleJourneyVisits.find(item => item.name === visit.name) || visit;
     activeCity = selected;
-    if (!["中国", "日本"].includes(selected.country) && worldMap && mapView !== "world") setMapView("world");
     previewFocus = document.activeElement;
     const preview = document.querySelector("#map-city-preview");
     preview.hidden = false;

@@ -31,7 +31,11 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     const errors = [];
     const legacyBoundaryRequests = [];
+    const fallbackRequests = [];
     page.on('request', request => { if(request.url().includes('japan-visited-prefectures')) legacyBoundaryRequests.push(request.url()); });
+    page.on('request', request => {
+      if (request.url().includes('leaflet@')) fallbackRequests.push(request.url());
+    });
     page.on('pageerror', (error) => errors.push(error.message));
     await page.route('**/assets/vendor/supabase-js/2.57.4/supabase.js', (route) => route.fulfill({
       contentType: 'text/javascript',
@@ -100,6 +104,12 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
     assert.equal(await page.locator('.cinema-slide img[src]').count(), 0, 'offscreen cinema does not preload a frame');
     assert.equal(await page.locator('#cinema-filmstrip img').count(), 0, 'offscreen filmstrip does not create image requests');
     assert.equal(await page.locator('.amap-marker-button').count(), 59);
+    assert.deepEqual(await page.locator('.map-switch-button').allTextContents(), ['旅程足迹', '中国细节']);
+    assert.equal(await page.getByRole('button', { name: '旅程足迹', pressed: true }).count(), 1);
+    assert.match(await page.locator('#map-primary-label').innerText(), /已点亮 20 个省级地区 · 3 个海外国家/);
+    assert.equal(await page.locator('#china-map').getAttribute('data-fit-count'), '59');
+    assert.equal(await page.locator('#world-map').isVisible(), false);
+    assert.deepEqual(fallbackRequests, []);
     assert.equal(await page.title(), 'Sehuri 的旅行足迹｜59 座城市与旅行记忆');
     assert.equal(await page.locator('.site-menu').isVisible(),false);
     assert(await page.locator('.hero').evaluate(el=>el.offsetHeight<420));
@@ -130,6 +140,8 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
     await page.waitForFunction(() => document.title === 'Sehuri 的旅行足迹｜59 座城市与旅行记忆');
     await page.locator('#preview-close').click();
     await page.locator('.amap-marker-button[data-city="新加坡"]').click();
+    assert.equal(await page.getByRole('button', { name: '旅程足迹', pressed: true }).count(), 1);
+    assert.equal(await page.locator('#china-map').getAttribute('data-fit-count'), '1');
     assert.equal(await page.locator('#preview-city').innerText(),'新加坡');
     assert.match(await page.locator('#preview-meta').innerText(),/2026\.10\.01/);
     assert.equal(await page.locator('#city-dialog').isVisible(),false);
@@ -463,6 +475,7 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
     // Isolated image failures exercise UI states without changing saved photos or backend data.
     await page.goto(`${base}/index.html?city=${encodeURIComponent('东京')}`, { waitUntil: 'networkidle' });
     assert.equal(await page.locator('#dialog-title').innerText(),'东京');
+    assert.equal(await page.getByRole('button', { name: '旅程足迹', pressed: true, includeHidden: true }).count(), 1);
     await page.locator('#photo-grid img').first().evaluate(img=>window.TRAVEL_PHOTOS.setImage(img,'/qa-missing-thumbnail.jpg', {loading:'eager'}));
     await page.locator('#photo-grid .photo-unavailable').waitFor({state:'visible'});
     assert(await page.locator('#photo-grid .photo-unavailable').isDisabled());

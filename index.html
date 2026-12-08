@@ -17,7 +17,6 @@
   <link rel="stylesheet" href="./assets/photo-cinema.css?v=20260925.1">
   <link rel="stylesheet" href="./assets/site-bgm.css?v=20261015.1">
   <link rel="stylesheet" href="./assets/editorial.css?v=20261204.1">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <title>Sehuri 的旅行足迹｜城市与旅行记忆</title>
   <link rel="stylesheet" href="./assets/hundred-cities.css">
 </head>
@@ -107,9 +106,8 @@
           <p class="map-subtitle">在地图上，重温每一段走过的路。</p>
         </div>
         <div class="map-switch" role="group" aria-label="地图范围">
-          <button type="button" class="map-switch-button" data-view="world" aria-controls="world-map" aria-pressed="false">全球</button>
-          <button type="button" class="map-switch-button" data-view="province" aria-controls="china-map" aria-pressed="false">旅程足迹</button>
-          <button type="button" class="map-switch-button active" data-view="china" aria-controls="china-map" aria-pressed="true">中国细节</button>
+          <button type="button" class="map-switch-button active" data-view="province" aria-controls="china-map" aria-pressed="true">旅程足迹</button>
+          <button type="button" class="map-switch-button" data-view="china" aria-controls="china-map" aria-pressed="false">中国细节</button>
         </div>
       </div>
       <div class="map-toolbar">
@@ -143,8 +141,8 @@
       <div class="map-filter-status"><p class="filter-summary" id="filter-summary" aria-live="polite">正在读取旅行记录…</p><button class="clear-filters" id="clear-filters" type="button" hidden>清除筛选</button></div>
       <div class="map-frame">
         <div id="travel-map" role="application" aria-label="旅行城市互动地图" data-map-mode="journeys">
-          <div class="map-canvas" id="world-map" aria-label="全球旅行足迹地图" hidden></div>
-          <div class="map-canvas" id="china-map" aria-label="中国足迹高德地图"></div>
+          <div class="map-canvas" id="world-map" aria-label="备用足迹地图" hidden></div>
+          <div class="map-canvas" id="china-map" aria-label="旅程足迹地图：中国按省级地区、海外按国家点亮"></div>
           <p class="map-load-status" id="china-map-status" role="status" hidden></p>
           <p class="map-empty-state" id="map-empty-state" hidden>没有找到符合条件的城市。请清除筛选或调整条件。</p>
           <button class="map-fullscreen icon-button" id="map-fullscreen" type="button" aria-label="全屏地图" aria-pressed="false"><span class="ui-icon icon-expand" aria-hidden="true"></span></button>
@@ -156,7 +154,7 @@
         <div class="map-caption">
           <span><i class="legend-dot visited" id="map-primary-dot"></i><span id="map-primary-label">已到访</span></span>
           <span><i class="legend-dot selected"></i><span id="map-secondary-label">当前城市</span></span>
-          <p id="map-interaction-hint">中国足迹按市域填色，海外足迹以城市光点标记</p>
+          <p id="map-interaction-hint">中国按省级地区点亮，海外按国家整体点亮</p>
           <span id="map-result-count">正在读取…</span>
         </div>
       </div>
@@ -555,7 +553,6 @@
     <p class="image-failure" id="lightbox-status" role="status" hidden>照片暂时无法载入，请关闭后稍后再试。</p>
   </dialog>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="./assets/vendor/supabase-js/2.57.4/supabase.js"></script>
   <script src="./assets/data.js?v=20261120.3"></script>
   <script src="./assets/attraction-data.js?v=20260930.1"></script>
@@ -577,6 +574,6 @@
   <script src="./assets/site-bgm-config.js?v=20260925.2"></script>
   <script src="./assets/site-bgm.js?v=20261015.1"></script>
   <script src="./assets/hundred-cities.js"></script>
-  <script src="./assets/app.js?v=20261129.1"></script>
+  <script src="./assets/app.js?v=20261208.1"></script>
 </body>
 </html>
