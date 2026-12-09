@@ -25,6 +25,13 @@ const sdk=`(()=>{
  await db.exec(await fs.readFile(path.join(root,'supabase/journal_pinning.sql'),'utf8'));
  await db.exec(await fs.readFile(path.join(root,'supabase/migrations/20261204000000_journal_themes.sql'),'utf8'));
  await db.exec(await fs.readFile(path.join(root,'supabase/migrations/20261209000000_journal_theme_covers.sql'),'utf8'));
+ await db.exec("insert into public.journal_theme_covers(theme_id,album_url) values('forest','./photos/example.jpg')");
+ const migration=await fs.readFile(path.join(root,'supabase/migrations/20261209010000_journal_theme_cover_media.sql'),'utf8');
+ await db.exec(migration);
+ await db.exec(migration);
+ assert.deepEqual((await db.query("select * from journal_theme_covers where theme_id='forest'")).rows,
+  [{theme_id:'forest',album_url:'./photos/example.jpg',object_path:null,journal_media_id:null}]);
+ await db.exec("delete from public.journal_theme_covers where theme_id='forest'");
  const server=http.createServer(async(req,res)=>{
   if(req.url.startsWith('/test-theme-covers/')){
    const body=blobs.get(req.url.slice('/test-theme-covers/'.length));
@@ -39,7 +46,7 @@ const sdk=`(()=>{
     await db.exec(`reset role;set request.jwt.claim.sub='${who==='owner'?owner:who==='other'?other:''}';set role ${who==='anon'?'anon':'authenticated'};`);
     let result;
     if(data.kind==='rpc'){
-     assert(/^(journal_|is_current_user_owner$)/.test(data.name));
+     assert(/^(journal_|is_current_user_owner$|pj_theme_cover_photo_is_eligible$)/.test(data.name));
      if(data.name==='journal_set_pin')pinCalls.push(data.args.p_operation_id);
      if(data.name==='journal_set_pin'&&failPin){const error=new Error('模拟无权操作');error.code='42501';throw error;}
      if(data.name==='journal_save_draft'&&rejectNextDraft){rejectNextDraft=false;throw new Error('模拟照片引用后保存失败');}
@@ -53,8 +60,11 @@ const sdk=`(()=>{
     }else if(data.kind==='saveThemeCover'){
      assert.equal(data.table,'journal_theme_covers');
      if(failCovers)throw new Error('模拟主题图保存失败');
-     const {theme_id,album_url,object_path}=data.row;
-     result=(await db.query('insert into journal_theme_covers values($1,$2,$3) on conflict(theme_id) do update set album_url=excluded.album_url,object_path=excluded.object_path returning *',[theme_id,album_url,object_path])).rows;
+     const {theme_id,album_url,object_path,journal_media_id}=data.row;
+     result=(await db.query(`insert into journal_theme_covers(theme_id,album_url,object_path,journal_media_id)
+      values($1,$2,$3,$4) on conflict(theme_id) do update set album_url=excluded.album_url,
+      object_path=excluded.object_path,journal_media_id=excluded.journal_media_id returning *`,
+      [theme_id,album_url,object_path,journal_media_id||null])).rows;
     }else if(data.kind==='deleteThemeCover'){
      assert.equal(data.table,'journal_theme_covers');
      result=(await db.query('delete from journal_theme_covers where theme_id=$1 returning theme_id',[data.filters[0].v])).rows;
@@ -335,6 +345,61 @@ page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{if(d.type()=
   assert.equal(blobs.has(uploaded.object_path),false);
   await visitor.reload();await mountainCover(visitor).waitFor();
   assert.equal(await mountainCover(visitor).getAttribute('src'),automaticCover);
+  const publishedPhotos=await page.evaluate(async id=>{
+   const record=(await JOURNAL_SERVICE.records(false)).find(record=>record.id===id);
+   return JOURNAL_SERVICE.media(record.content.photos.map(photo=>photo.id));
+  },id);
+  const bindPrivate=publishedPhotos.find(photo=>photo.source==='private');
+  const bindAlbum=publishedPhotos.find(photo=>photo.source==='public_album');
+  const draftOnly=await page.evaluate(async ({id,albumURL})=>(await JOURNAL_SERVICE.reference(id,albumURL)).id,{id,albumURL});
+  const themeSelect=coverDialog.getByLabel('主题',{exact:true});
+  const journalSource=coverDialog.locator('details').filter({hasText:'从同主题手记选图'});
+  await themeSelect.selectOption('sea');await journalSource.locator('summary').click();
+  await journalSource.getByText('「听海」暂无带照片的公开手记。').waitFor();
+  await themeSelect.selectOption('river');
+  const matchingJournals=journalSource.getByLabel('选择手记');
+  await matchingJournals.waitFor();
+  assert.deepEqual(await matchingJournals.locator('option').evaluateAll(options=>options.map(option=>option.value)),[id]);
+  const mediaChoice=media=>journalSource.locator(`button[data-media-id="${media.id}"]`);
+  const publishedIds=new Set(publishedPhotos.map(photo=>photo.id));
+  await mediaChoice(bindPrivate).waitFor();
+  assert.deepEqual(new Set(await journalSource.locator('[data-media-id]').evaluateAll(options=>options.map(option=>option.dataset.mediaId))),publishedIds);
+  assert.equal(await journalSource.locator(`[data-media-id="${draftOnly}"]`).count(),0);
+  const rejected=await page.evaluate(async ({draftOnly,photo})=>{
+   const client=supabase.createClient();
+   const save=async(theme,selected)=>client.from('journal_theme_covers').upsert({
+    theme_id:theme,album_url:null,object_path:null,journal_media_id:selected
+   });
+   return [(await save('river',draftOnly)).error?.code,(await save('sea',photo)).error?.code];
+  },{draftOnly,photo:bindPrivate.id});
+  assert.deepEqual(rejected,['42501','42501']);
+  const objectCount=blobs.size;
+  await mediaChoice(bindPrivate).click();assert.equal(await mediaChoice(bindPrivate).getAttribute('aria-pressed'),'true');
+  await coverDialog.locator('.journal-theme-cover-preview img').evaluate(img=>img.decode());
+  await page.setViewportSize({width:390,height:844});
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await coverDialog.screenshot({path:path.join(out,'theme-journal-picker-mobile.png')});
+  await page.setViewportSize({width:1440,height:1000});
+  await saveCover.click();await coverDialog.getByText('川流的主题图已保存。').waitFor();
+  await themeSelect.selectOption('mountain');
+  await mediaChoice(bindAlbum).click();await saveCover.click();await coverDialog.getByText('山野的主题图已保存。').waitFor();
+  assert.equal(blobs.size,objectCount,'referencing a journal photo must not copy it to public storage');
+  await visitor.goto(`${base}/journals.html`);
+  const publicConfig=await visitor.evaluate(()=>JOURNAL_SERVICE.themeCovers());
+  assert.equal(publicConfig.find(cover=>cover.theme_id==='river')?.journal_media_id,bindPrivate.id);
+  assert.equal(publicConfig.find(cover=>cover.theme_id==='mountain')?.journal_media_id,bindAlbum.id);
+  await visitor.locator('.curation-theme-card[data-theme=river]').scrollIntoViewIfNeeded();
+  await visitor.waitForFunction(()=>document.querySelector('.curation-theme-card[data-theme=river] img')?.src.startsWith('blob:'));
+  await visitor.locator('.curation-theme-card[data-theme=river] img').evaluate(img=>img.decode());
+  await serial;await db.exec('reset role');
+  const published=(await db.query(`select v.id,v.content from journal_entries e
+   join journal_versions v on v.id=e.published_version_id where e.id=$1`,[id])).rows[0];
+  const withoutAlbum={...published.content,photos:published.content.photos.filter(photo=>photo.id!==bindAlbum.id)};
+  await db.query('update journal_versions set content=$1 where id=$2',[withoutAlbum,published.id]);
+  assert.deepEqual((await visitor.evaluate(()=>JOURNAL_SERVICE.themeCovers())).map(cover=>cover.theme_id),['river'],
+   'removing the source photo from the current version hides the linked cover');
+  await serial;await db.exec('reset role');
+  await db.query('update journal_versions set content=$1 where id=$2',[published.content,published.id]);
   await page.keyboard.press('Escape');
   await visitor.goto(`${base}/journal.html?id=${id}`);await visitor.locator('#journal-article h1').waitFor();assert(!await visitor.locator('#journal-article').innerText().then(s=>s.includes('私有修订')));assert(await visitor.locator('#journal-edit-link').isHidden());assert(await visitor.getByRole('link',{name:'副主题：川流'}).isVisible());
   await visitor.getByRole('button',{name:'打开照片查看器'}).click();
@@ -346,9 +411,14 @@ page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{if(d.type()=
   assert(await visitor.evaluate(async m=>{const img=new Image();img.src=await JOURNAL_SERVICE.mediaURL(m,true);await img.decode();return img.naturalWidth>0;},privateMedia),'published private-storage images remain readable under anonymous RLS');
   await page.goto(`${base}/journal-edit.html?id=${id}`);await page.locator('#withdraw-journal').waitFor();
   // Publish update then withdraw. Previously authorized object paths lose read access.
-  assert(await page.locator('#withdraw-journal').isVisible());await page.locator('[name=visibility]').selectOption('public');await page.locator('#publish-journal').click();await page.locator('dialog').getByRole('button',{name:'更新发布',exact:true}).click();await page.waitForURL('**/journal.html?id=*');await page.locator('#journal-edit-link').click();await page.locator('#journal-editor-form').waitFor({state:'visible'});await page.locator('#withdraw-journal').click();await page.getByText('已撤下公开',{exact:false}).waitFor();
+  assert(await page.locator('#withdraw-journal').isVisible());await page.locator('[name=visibility]').selectOption('public');await page.locator('#publish-journal').click();await page.locator('dialog').getByRole('button',{name:'更新发布',exact:true}).click();await page.waitForURL('**/journal.html?id=*');
+  assert.deepEqual((await visitor.evaluate(()=>JOURNAL_SERVICE.themeCovers())).map(cover=>cover.theme_id),['mountain'],
+   'a cover outside the current published theme must stop being public');
+  await page.locator('#journal-edit-link').click();await page.locator('#journal-editor-form').waitFor({state:'visible'});await page.locator('#withdraw-journal').click();await page.getByText('已撤下公开',{exact:false}).waitFor();
   const ownerPublic=await context.newPage();await ownerPublic.goto(`${base}/journal.html?id=${id}&context=public&return=%2Ftravel-map%2Fjournals.html%3Fupdates%3D1`);await ownerPublic.getByText('这篇手记暂时不可用。',{exact:true}).waitFor();assert((await ownerPublic.locator('#journal-back').getAttribute('href')).includes('updates=1'));await ownerPublic.goto(`${base}/journal.html?id=${id}`);await ownerPublic.locator('#journal-article h1').waitFor();await ownerPublic.close();
   await visitor.reload();await visitor.getByText('这篇手记暂时不可用。',{exact:true}).waitFor();assert(await visitor.locator('#journal-article').isHidden());
+  assert.deepEqual(await visitor.evaluate(()=>JOURNAL_SERVICE.themeCovers()),[],'withdrawing a journal hides its linked cover');
+  assert.equal((await page.evaluate(()=>JOURNAL_SERVICE.themeCovers())).length,2,'the owner can still reset or replace inactive covers');
   assert(await visitor.evaluate(async m=>{try{await JOURNAL_SERVICE.mediaURL(m,true);return false;}catch{return true;}},privateMedia),'withdrawal blocks a direct read using a previously known storage path');
   const nonOwnerContext=await browser.newContext();await nonOwnerContext.route('**/assets/vendor/supabase-js/2.57.4/supabase.js',r=>r.fulfill({contentType:'text/javascript',body:sdk}));await nonOwnerContext.addInitScript(()=>window.__journalRole='other');const nonOwner=await nonOwnerContext.newPage();await nonOwner.goto(`${base}/journals.html`);await nonOwner.getByText('没有符合条件的手记',{exact:false}).waitFor();assert(await nonOwner.evaluate(async m=>{try{await JOURNAL_SERVICE.mediaURL(m,true);return false;}catch{return true;}},privateMedia),'a signed-in non-owner cannot download a private object');await nonOwnerContext.close();
   await page.locator('#archive-journal').click();await page.getByText('手记已归档',{exact:false}).waitFor();await page.locator('#restore-journal').click();await page.getByText('已恢复为草稿',{exact:false}).waitFor();

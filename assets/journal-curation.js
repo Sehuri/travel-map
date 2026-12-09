@@ -100,7 +100,7 @@
   }
   function photoKey(id){
    const cover=covers.get(id),mediaId=representatives.get(id);
-   return cover||mediaId?JSON.stringify([cover?.album_url,cover?.object_path,mediaId]):'';
+   return cover||mediaId?JSON.stringify([cover?.album_url,cover?.object_path,cover?.journal_media_id,mediaId]):'';
   }
   function refreshImages(){
    for(const [id,button] of buttons){

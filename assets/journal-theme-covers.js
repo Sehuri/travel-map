@@ -1,6 +1,111 @@
 (function(){
  'use strict';
- window.initializeJournalThemeCovers=function({E,S,node,btn,modal,themes,selectedTheme,onChange}){
+ function journalPhotoPicker({E,S,node,btn,themeJournals,choose,isSelected,isDisabled}){
+  const details=node('details','','journal-theme-cover-album');
+  const select=node('select');
+  select.id='journal-theme-cover-journal';
+  const field=node('label','选择手记');field.htmlFor=select.id;
+  const grid=node('div','','journal-theme-cover-grid');
+  const status=node('p');status.setAttribute('role','status');
+  const pageSize=12;
+  const previous=btn('上一页',()=>{offset-=pageSize;void drawPhotos();});
+  const next=btn('下一页',()=>{offset+=pageSize;void drawPhotos();});
+  const pages=node('div','','journal-theme-cover-actions');pages.append(previous,next);
+  details.append(node('summary','从同主题手记选图'),field,select,grid,status,pages);
+  let theme,records,choices=[],offset=0,request=0,pending=false,loading=false;
+  const thumbnails=new Set();
+
+  function clearPhotos(){
+   request++;
+   thumbnails.forEach(S.releaseMediaURL);
+   thumbnails.clear();
+   grid.replaceChildren();
+   grid.scrollTop=0;
+  }
+  function refresh(){
+   select.disabled=isDisabled()||!choices.length;
+   previous.disabled=isDisabled()||loading||offset===0;
+   const count=choices.find(record=>record.id===select.value)?.content.photos.length||0;
+   next.disabled=isDisabled()||loading||offset+pageSize>=count;
+   for(const button of grid.querySelectorAll('button')){
+    button.disabled=isDisabled()||button.dataset.ready!=='true';
+    button.setAttribute('aria-pressed',String(isSelected(button.dataset.mediaId)));
+   }
+  }
+  async function drawPhotos(){
+   clearPhotos();
+   const token=request;
+   const photos=choices.find(record=>record.id===select.value)?.content.photos||[];
+   pages.hidden=photos.length<=pageSize;
+   if(!photos.length){loading=false;refresh();return;}
+   const shown=photos.slice(offset,offset+pageSize);
+   status.textContent='正在读取手记照片…';
+   loading=true;refresh();
+   try{
+    const media=new Map((await S.media(shown.map(photo=>photo.id))).map(row=>[row.id,row]));
+    if(token!==request)return;
+    for(const [index,photo] of shown.entries()){
+     const medium=media.get(photo.id);
+     if(!medium?.ready)continue;
+     const label=photo.caption?.trim()||`第 ${offset+index+1} 张照片`;
+     const img=node('img');img.alt='';
+     const button=btn('',()=>choose(medium));
+     button.dataset.mediaId=photo.id;
+     button.setAttribute('aria-label',photo.caption?`选择第 ${offset+index+1} 张照片，${label}`:`选择${label}`);
+     button.append(img,node('span',label));grid.append(button);
+     if(medium.source==='public_album'){
+      window.TRAVEL_PHOTOS.setImage(img,medium.public_url,{size:'thumb'});
+      button.dataset.ready='true';
+      img.addEventListener('error',()=>{
+       img.alt='照片暂时无法加载';button.dataset.ready='false';refresh();
+      },{once:true});
+     }else{
+      void S.mediaURL(medium).then(url=>{
+       if(token!==request){S.releaseMediaURL(url);return;}
+       thumbnails.add(url);img.src=url;
+       return img.decode().then(()=>{
+        if(token===request){button.dataset.ready='true';refresh();}
+       });
+      }).catch(()=>{
+       if(token===request)img.alt='照片暂时无法加载';
+      });
+     }
+    }
+    status.textContent=grid.childElementCount?`${offset+1}–${offset+shown.length} / ${photos.length} 张照片`:'这篇手记的照片暂时无法读取。';
+   }catch{
+    if(token===request)status.replaceChildren(node('span','暂时无法读取手记照片。'),btn('重试读取照片',()=>void drawPhotos()));
+   }finally{if(token===request){loading=false;refresh();}}
+  }
+  function drawJournals(){
+   choices=themeJournals(records,theme).filter(record=>record.content.photos?.length);
+   select.replaceChildren(...choices.map(record=>new Option(
+    [E.title(record.content,record.place),record.place.city_name].filter(Boolean).join(' · '),record.id
+   )));
+   field.hidden=select.hidden=!choices.length;
+   status.textContent=choices.length?'':`「${E.themes[theme]}」暂无带照片的公开手记。`;
+   offset=0;void drawPhotos();
+  }
+  async function loadJournals(){
+   if(records){drawJournals();return;}
+   if(pending)return;
+   pending=true;status.textContent='正在读取公开手记…';
+   try{
+    records=await S.records(false);
+    if(details.isConnected)drawJournals();
+   }catch{
+    status.replaceChildren(node('span','暂时无法读取公开手记。'),btn('重试读取手记',()=>void loadJournals()));
+   }finally{pending=false;}
+  }
+  select.onchange=()=>{offset=0;void drawPhotos();};
+  details.addEventListener('toggle',()=>{if(details.open&&!records)void loadJournals();});
+  pages.hidden=field.hidden=select.hidden=true;
+  return {details,refresh,close:clearPhotos,setTheme(id){
+   theme=id;
+   if(records)drawJournals();
+   else if(details.open)void loadJournals();
+  }};
+ }
+ window.initializeJournalThemeCovers=function({E,S,node,btn,modal,themes,themeJournals,selectedTheme,onChange}){
   const trigger=document.querySelector('#journal-theme-covers-open');
   let settings=new Map(),pending;
   function readSettings(){
@@ -28,6 +133,13 @@
    const input=node('input');
    input.type='file';input.accept='image/jpeg,image/png,image/webp,image/gif,image/avif';
    const fileField=node('label','上传照片');fileField.append(input);
+   const journalPicker=journalPhotoPicker({
+    E,S,node,btn,themeJournals,isDisabled:()=>busy||!ready,isSelected:id=>pick?.journalMediaId===id,
+    choose(medium){
+     discardPick();pick={journalMediaId:medium.id,medium};announce('');
+     drawPreview();
+    }
+   });
    const album=node('details','','journal-theme-cover-album');
    const search=node('input');
    search.type='search';search.placeholder='搜索城市';
@@ -42,8 +154,8 @@
    const footer=node('div','','journal-theme-cover-footer');footer.append(actions,status,retry);
    album.append(node('summary','从公开城市相册选图'),searchField,albumGrid,more,albumStatus);
    dialog.append(node('p','为「按主题翻阅」设置展示图。保存后，所有访客都能看到这张图。'),
-    field,select,preview,caption,fileField,album,footer);
-   let busy=false,ready=false,albumRows=null,albumPending=false,pick=null,blobURL='',visible=24;
+    field,select,preview,caption,journalPicker.details,fileField,album,footer);
+   let busy=false,ready=false,albumRows=null,albumPending=false,pick=null,blobURL='',previewURL='',previewRequest=0,visible=24;
 
    function announce(message,error=false){
     status.textContent=message;
@@ -59,22 +171,54 @@
     input.disabled=search.disabled=value||!ready;
     albumGrid.querySelectorAll('button').forEach(button=>button.disabled=value||!ready);
     more.disabled=value;
+    journalPicker.refresh();
     save.disabled=value||!ready||!pick;
     reset.disabled=value||!ready||!settings.has(select.value);
     dialog.setAttribute('aria-busy',String(value));
    }
+   function clearPreview(){
+    previewRequest++;
+    S.releaseMediaURL(previewURL);
+    previewURL='';
+    preview.replaceChildren();
+   }
+   function showPreview(url,album=false){
+    const img=node('img');img.alt='主题图预览';
+    img.onerror=()=>{if(preview.contains(img))preview.replaceChildren(node('span','图片暂时无法预览'));};
+    if(album)window.TRAVEL_PHOTOS.setImage(img,url,{size:'grid',loading:'eager'});
+    else img.src=url;
+    preview.replaceChildren(img);
+   }
+   async function drawJournalPreview(setting,medium){
+    const token=previewRequest;
+    preview.append(node('span','正在读取手记照片…'));
+    try{
+     medium=medium||await S.themeCoverMedia(setting);
+     if(token!==previewRequest)return;
+     if(!medium){
+      preview.replaceChildren(node('span','原手记照片已不可用，页面使用自动选图。'));
+      return;
+     }
+     if(medium.source==='public_album'){showPreview(medium.public_url,true);return;}
+     const url=await S.mediaURL(medium);
+     if(token!==previewRequest){S.releaseMediaURL(url);return;}
+     previewURL=url;showPreview(url);
+    }catch{
+     if(token===previewRequest)preview.replaceChildren(node('span','手记照片暂时无法预览'));
+    }
+   }
    function drawPreview(){
     const setting=settings.get(select.value);
-    const url=blobURL||pick?.albumUrl||(setting&&S.themeCoverURL(setting));
-    preview.replaceChildren();
-    if(url){
-     const img=node('img');img.alt='主题图预览';
-     img.onerror=()=>{if(preview.contains(img))preview.replaceChildren(node('span','图片暂时无法预览'));};
-     if(!blobURL&&(pick?.albumUrl||setting?.album_url))window.TRAVEL_PHOTOS.setImage(img,url,{size:'grid',loading:'eager'});
-     else img.src=url;
-     preview.append(img);
-    }else preview.append(node('span','自动选图'));
+    clearPreview();
+    if(pick?.medium||(!pick&&setting?.journal_media_id))void drawJournalPreview(setting,pick?.medium);
+    else{
+     const url=pick?(blobURL||pick.albumUrl):S.themeCoverURL(setting);
+     if(url)showPreview(url,Boolean(pick?pick.albumUrl:setting?.album_url));
+     else preview.append(node('span','自动选图'));
+    }
     caption.textContent=pick?'待保存的主题图':setting?'当前设置的主题图':'自动从公开手记选图';
+    const pressed=albumGrid.querySelector('[aria-pressed=true]');
+    if(pressed&&pressed.dataset.albumURL!==pick?.albumUrl)pressed.setAttribute('aria-pressed','false');
     setBusy(busy);
    }
    function drawAlbum(){
@@ -150,12 +294,17 @@
     discardPick();pick={file};blobURL=URL.createObjectURL(file);
     announce('');drawPreview();drawAlbum();
    };
-   select.onchange=()=>{discardPick();announce('');drawPreview();drawAlbum();};
+   select.onchange=()=>{
+    discardPick();announce('');journalPicker.setTheme(select.value);drawPreview();drawAlbum();
+   };
    search.oninput=()=>{visible=24;drawAlbum();};
    album.addEventListener('toggle',()=>{if(album.open)void loadAlbum();});
    dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
    dialog.addEventListener('click',event=>{if(busy&&event.target===dialog)event.stopImmediatePropagation();},true);
-   dialog.addEventListener('close',discardPick,{once:true});
+   dialog.addEventListener('close',()=>{
+    discardPick();clearPreview();journalPicker.close();
+   },{once:true});
+   journalPicker.setTheme(select.value);
    more.hidden=true;drawPreview();dialog.showModal();
    void load();
   };

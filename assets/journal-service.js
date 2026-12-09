@@ -114,10 +114,17 @@
  }
  const themeCoverBucket='journal-theme-covers';
  async function themeCovers(){
+  const result=await client.from('journal_theme_covers').select('theme_id,album_url,object_path,journal_media_id');
+  if(!['42703','PGRST204'].includes(result.error?.code))return check(result)||[];
   return check(await client.from('journal_theme_covers').select('theme_id,album_url,object_path'))||[];
  }
+ async function themeCoverMedia(cover){
+  const id=cover.journal_media_id;
+  const eligible=check(await client.rpc('pj_theme_cover_photo_is_eligible',{p_theme_id:cover.theme_id,p_media_id:id}));
+  return eligible?(await media([id]))[0]||null:null;
+ }
  function themeCoverURL(cover){
-  if(!cover)return '';
+  if(!cover||cover.journal_media_id)return '';
   return cover.album_url||client.storage.from(themeCoverBucket).getPublicUrl(cover.object_path).data.publicUrl;
  }
  function isThemeAlbumURL(url){
@@ -128,9 +135,9 @@
   // RLS refuses to delete a file still referenced by a public setting.
   try{await client.storage.from(themeCoverBucket).remove([path]);}catch{}
  }
- async function saveThemeCover(theme,{file,albumUrl},previous){
+ async function saveThemeCover(theme,{file,albumUrl,journalMediaId},previous){
   if(!owner)throw new Error('仅站主可设置主题图');
-  const row={theme_id:theme,album_url:null,object_path:null};
+  const row={theme_id:theme,album_url:null,object_path:null,journal_media_id:null};
   try{
    if(file){
     const {error,type}=window.TRAVEL_PHOTO_UPLOAD.validate(file);
@@ -141,11 +148,18 @@
     check(await client.storage.from(themeCoverBucket).upload(row.object_path,image,{
      contentType:'image/webp',cacheControl:'3600',upsert:false
     }));
+   }else if(journalMediaId){
+    row.journal_media_id=journalMediaId;
    }else{
     if(!isThemeAlbumURL(albumUrl))throw new Error('请选择公开城市相册中的照片');
     row.album_url=albumUrl;
    }
-   check(await client.from('journal_theme_covers').upsert(row,{onConflict:'theme_id'}));
+   const result=await client.from('journal_theme_covers').upsert(row,{onConflict:'theme_id'});
+   if(journalMediaId&&result.error?.code==='42501')throw new Error('这张照片已不属于当前主题的公开手记，请重新选择。');
+   if(!journalMediaId&&['42703','PGRST204'].includes(result.error?.code)){
+    delete row.journal_media_id;
+    check(await client.from('journal_theme_covers').upsert(row,{onConflict:'theme_id'}));
+   }else check(result);
   }catch(error){
    await discardThemeUpload(row.object_path);
    throw error;
@@ -175,7 +189,8 @@
    .sort((a,b)=>a.name.localeCompare(b.name,'zh-CN'));
  }
  async function linked(id){const j=check(await client.rpc('journal_linked_journey',{p_id:id}));if(!j)return null;if(j.builtin){const base=window.TRAVEL_DATA?.journeys?.find(b=>b.slug===j.slug);return base?{slug:base.slug,title:base.title}:null;}return j;}
- function revoke(){urls.forEach(url=>URL.revokeObjectURL(url));urls.clear();}
+ function releaseMediaURL(url){if(urls.delete(url))URL.revokeObjectURL(url);}
+ function revoke(){urls.forEach(releaseMediaURL);}
  window.addEventListener('pagehide',revoke);
- window.JOURNAL_SERVICE={init,records,detail,places,save,publish,state,pinStatus,setPin,restorePin,media,mediaURL,upload,reference,login,album,themeCovers,themeCoverURL,isThemeAlbumURL,saveThemeCover,resetThemeCover,choices,visitedCities,linked,revoke,get owner(){return owner;}};
+ window.JOURNAL_SERVICE={init,records,detail,places,save,publish,state,pinStatus,setPin,restorePin,media,mediaURL,upload,reference,login,album,themeCovers,themeCoverMedia,themeCoverURL,isThemeAlbumURL,saveThemeCover,resetThemeCover,choices,visitedCities,linked,releaseMediaURL,revoke,get owner(){return owner;}};
 })();

@@ -88,11 +88,14 @@
    async loadCustomThemeImage(cover){
     const img=node('img');img.alt='';img.decoding='async';
     // Check public album previews and their original before falling back to the representative.
-    const url=S.themeCoverURL(cover);
-    const source=cover.album_url?await window.TRAVEL_PHOTOS.loadImage(url,'grid'):url;
+    const medium=cover.journal_media_id?await S.themeCoverMedia(cover):null;
+    if(cover.journal_media_id&&!medium)return null;
+    const albumURL=medium?.public_url||cover.album_url;
+    const source=albumURL?await window.TRAVEL_PHOTOS.loadImage(albumURL,'grid')
+     :medium?await S.mediaURL(medium):S.themeCoverURL(cover);
     if(!source)return null;
     img.src=source;
-    await img.decode();
+    try{await img.decode();}catch(error){S.releaseMediaURL(source);throw error;}
     return img;
    },
    chooseCity(city){
@@ -134,6 +137,7 @@
   });
   if(curation)window.initializeJournalThemeCovers({
    E,S,node,btn,modal,themes:C.themeOrder,
+   themeJournals:(records,id)=>C.results(records,{theme:id}),
    selectedTheme:()=>themeSelect.value,
    onChange:settings=>curation.setCovers(settings)
   });
