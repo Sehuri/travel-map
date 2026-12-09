@@ -69,158 +69,395 @@
   layout.append(body,aside);target.append(layout);
  }
  async function list(){
-  const mine=params.get('view')==='mine';if(mine&&!S.owner){status('此页面不可用，请返回公开手记。');$('#journal-count').textContent='';return;}
-  $('#journal-list-title').textContent=mine?'我的记录':'公开手记';
-  document.querySelectorAll('#journal-filters .journal-owner').forEach(n=>n.hidden=!mine);
-  const form=$('#journal-filters'),grid=$('#journal-grid');
-  const themeSelect=form.elements.theme;
-  for(const [id,label] of Object.entries(E.themes))themeSelect.add(new Option(label,id));
-  const citySelect=form.elements.city,cityHelp=$('#journal-city-help'),cityRetry=$('#journal-city-retry'),empty=$('#journal-empty');
-  let all=[],phase='loading',cities=[],cityState='loading',token=0,resetting=false,recordRequest=0;
-  const P=window.JOURNAL_PINNING_ENGINE,cardCache=new Map(),mediaCache=new Map();
+  const mine=params.get('view')==='mine';
+  const form=$('#journal-filters'),grid=$('#journal-grid'),empty=$('#journal-empty');
+  const themeSelect=form.elements.theme,citySelect=form.elements.city,cityRetry=$('#journal-city-retry'),cityHelp=$('#journal-city-help');
+  const C=window.JOURNAL_CURATION_ENGINE,P=window.JOURNAL_PINNING_ENGINE;
+  document.body.classList.add(mine?'journal-management':'journal-curated');
+  document.querySelectorAll('#journal-filters .journal-owner').forEach(n=>n.hidden=!mine||!S.owner);
+  if(mine&&!S.owner){form.hidden=true;status('此页面不可用，请返回公开手记。');return;}
+  if(mine)$('#journal-advanced').hidden=false;
+  const title=$('#journal-list-title');
+  title.textContent=mine?'我的记录':'公开手记';
+  for(const id of mine?Object.keys(E.themes):C.themeOrder)themeSelect.add(new Option(E.themes[id],id));
+  let all=[],items=[],cities=[],phase='loading',cityState='loading',themeFailed=false;
+  let pinnedOnly=false,cityCountry='',batch=C.batchSize,recordRequest=0;
+  const cardCache=new Map(),mediaCache=new Map(),pendingMedia=new Map();
+  const curation=mine?null:window.createJournalCuration({
+   E,node,btn,loadThemeImage:async id=>{const medium=(await mediaRows([id]))[0];return medium?image(medium):null;},
+   chooseCity(city){
+    cityCountry=city.country;
+    citySelect.value=ensureCityOption(city.name,city.country);
+    form.elements.region.value='';
+    citySelect.focus({preventScroll:true});changeFilters();
+   },
+   selectTheme(id){chooseTheme(id);},
+   removeFilter(key){
+    if(key==='browse')pinnedOnly=false;
+    else if(key==='city'){citySelect.value='';cityCountry='';}
+    else form.elements[key].value=key==='sort'?'visit':'';
+    changeFilters();
+   },
+   togglePinned(){
+    pinnedOnly=!pinnedOnly;
+    if(pinnedOnly&&form.elements.sort.value==='rating')form.elements.sort.value='visit';
+    changeFilters();
+   },
+   sortRating(){pinnedOnly=false;form.elements.sort.value='rating';changeFilters();},
+   openRandom(){
+    let previous;
+    try{previous=sessionStorage.getItem('journal-last-random');}catch{}
+    const record=C.randomRecord(items,previous);
+    if(!record)return;
+    try{sessionStorage.setItem('journal-last-random',record.id);}catch{}
+    saveReturn(null,'journal-random');
+    location.href=readURL(record);
+   },
+   async loadMore(){
+    const firstNew=items[batch]?.id;
+    batch+=C.batchSize;
+    await render().catch(failure);
+    if($('#journal-load-more').hidden&&document.activeElement===document.body){
+     [...grid.children].find(card=>card.dataset.journalId===firstNew)?.querySelector('h3 a')?.focus();
+    }
+   }
+  });
   const pinning=window.createJournalPinning({E,S,node,link,btn,mine,refresh:()=>loadRecords(),onChange:async(state,id)=>{
    const previous=all.find(j=>j.id===id);
    if(previous&&P.eligible(state)&&previous.published_version_id!==state.published_version_id){await loadRecords();return;}
    all=all.map(j=>j.id===id?{...j,pinned_at:state.pinned_at,status:state.status,visibility:state.visibility,published_version_id:state.published_version_id}:j);
-   if(!mine)all=all.filter(j=>P.eligible(j));
+   if(!mine)all=all.filter(P.eligible);
    await render({anchor:true,changedId:id}).catch(failure);
   }});
-  const pinNote=node('p','','journal-pin-sort-note');pinNote.hidden=true;$('#journal-filters').parentElement.insertBefore(pinNote,$('#journal-status'));
-  function filters(){const f=Object.fromEntries(new FormData(form));f.city=citySelect.value;if(!mine){delete f.status;delete f.visibility;}return f;}
-  function syncUpdates(){const f=filters();updates?.setSnapshot({phase,records:all,filters:f,cityState,cityUnavailable:cityState==='ready'&&Boolean(f.city)&&!cities.some(c=>c.name===f.city)});}
-  function regionOptions(){
-   const select=form.elements.region,current=select.value;
-   const countries=[...new Set([...all.map(j=>j.place.country),...cities.map(c=>c.country)].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
-   select.replaceChildren(new Option('全部国家 / 地区',''));
-   countries.forEach(v=>select.add(new Option(v,v)));
-   // Keep a direct-link filter even if its country has no visible journals.
-   if(current&&!countries.includes(current))select.add(new Option(current,current));
+  function filters(){
+   const f=Object.fromEntries(new FormData(form));
+   const option=citySelect.selectedOptions[0];
+   f.city=option?.dataset.city||citySelect.value;
+   f.cityCountry=f.city?(cityCountry||option?.dataset.country||''):'';
+   if(!mine){delete f.status;delete f.visibility;if(pinnedOnly)f.browse='pinned';}
+   return f;
+  }
+  function knownCity(f){return cities.some(c=>c.name===f.city&&(!f.cityCountry||c.country===f.cityCountry));}
+  function syncUpdates(){
+   const f=filters();delete f.browse;
+   updates?.setSnapshot({phase,records:all,filters:f,cityState,cityUnavailable:cityState==='ready'&&Boolean(f.city)&&!knownCity(f)});
+  }
+  function addOptions(name,values,label){
+   const select=form.elements[name],current=select.value;
+   select.replaceChildren(new Option(label,''));
+   for(const value of values)select.add(new Option(value,value));
+   if(current&&!values.includes(current))select.add(new Option(current,current));
    select.value=current;
   }
-  regionOptions();
-  function yearOptions(){const select=form.elements.year,current=select.value,years=[...new Set(all.map(j=>j.content.visit_date?.slice(0,4)).filter(Boolean))].sort().reverse();select.replaceChildren(new Option('全部年份',''));if(current&&!years.includes(current))years.push(current);years.forEach(v=>select.add(new Option(v,v)));select.value=current;}
-  function applyParams(source){
-   const theme=source.get('theme'),legacy=source.get('kind');
-   form.elements.kind.value=!E.isTheme(theme)&&Object.hasOwn(E.kinds,legacy)?legacy:'';
-   for(const input of form.elements){if(!input.name||input.name==='kind')continue;let value=source.get(input.name)||(input.name==='sort'?'visit':'');if(input===themeSelect&&!E.isTheme(value))value='';if(['region','city','year'].includes(input.name)&&value&&![...input.options].some(o=>o.value===value))input.add(new Option(value,value));input.value=value;}
+  function options(){
+   addOptions('region',[...new Set([...all.map(j=>j.place.country),...cities.map(c=>c.country)].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN')),'全部国家 / 地区');
+   addOptions('year',[...new Set(all.map(j=>j.content.visit_date?.slice(0,4)).filter(Boolean))].sort().reverse(),'全部年份');
   }
-  applyParams(params);
-  async function loadRecords(){
-   const request=++recordRequest;phase='loading';syncUpdates();status('正在读取手记…');$('#journal-retry').hidden=true;
-   try{
-    const records=await S.records(mine);if(request!==recordRequest)return;
-    all=records;phase='ready';regionOptions();yearOptions();syncUpdates();await render().catch(failure);
-   }catch(error){if(request!==recordRequest)return;phase='error';syncUpdates();failure(error);}
+  function ensureCityOption(name,country){
+   if(!name)return '';
+   const match=[...citySelect.options].find(option=>(option.dataset.city||option.value)===name&&(!country||(option.dataset.country||option.dataset.groupCountry)===country));
+   if(match)return match.value;
+   const value=[...citySelect.options].some(option=>option.value===name)?E.cityIdentity(name,country):name;
+   const option=new Option(name,value);
+   option.dataset.city=name;
+   if(country)option.dataset.country=country;
+   citySelect.add(option);
+   return value;
   }
-  retryList=kind=>kind==='city'?loadCities():loadRecords();
-  if(!mine)$('#journal-retry').onclick=()=>void loadRecords();
   function cityOptions(){
-   const selected=citySelect.value;
-   citySelect.replaceChildren(new Option(`全部已到访城市（${cities.length}）`,''));
-   const countries=[...new Set(cities.map(c=>c.country))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
-   for(const country of countries){const group=node('optgroup');group.label=country;cities.filter(c=>c.country===country).forEach(c=>group.append(new Option(c.name,c.name)));citySelect.append(group);}
-   if(selected&&!cities.some(c=>c.name===selected)){const option=new Option('所选城市已不在当前足迹中',selected);option.disabled=true;citySelect.add(option);}
-   citySelect.value=selected;
+   const f=filters(),counts=new Map(),regions=new Map();
+   for(const c of cities)counts.set(c.name,(counts.get(c.name)||0)+1);
+   citySelect.replaceChildren(new Option(mine?`全部已到访城市（${cities.length}）`:'全部城市',''));
+   for(const country of [...new Set(cities.map(c=>c.country))].sort((a,b)=>a.localeCompare(b,'zh-CN'))){
+    const group=node('optgroup');group.label=country;regions.set(country,group);citySelect.append(group);
+   }
+   for(const c of cities){
+    const multiple=counts.get(c.name)>1;
+    const option=new Option(multiple?`${c.name}（${c.country}）`:c.name,multiple?E.cityIdentity(c.name,c.country):c.name);
+    option.dataset.city=c.name;option.dataset.groupCountry=c.country;
+    if(multiple)option.dataset.country=c.country;
+    regions.get(c.country).append(option);
+   }
+   citySelect.value=ensureCityOption(f.city,f.cityCountry);
   }
+  function applyParams(source){
+   const theme=source.get('theme'),legacy=source.get('kind'),city=source.get('city')||'';
+   pinnedOnly=!mine&&source.get('browse')==='pinned';
+   cityCountry=source.get('cityCountry')||'';
+   citySelect.value=ensureCityOption(city,cityCountry);
+   themeSelect.value=E.isTheme(theme)?theme:'';
+   form.elements.kind.value=!E.isTheme(theme)&&Object.hasOwn(E.kinds,legacy)?legacy:'';
+   for(const name of ['q','region','year','sort','status','visibility']){
+    const input=form.elements[name];
+    let value=source.get(name)||(name==='sort'?'visit':'');
+    if(name==='region'&&city)value='';
+    if(['region','year'].includes(name)&&value&&![...input.options].some(o=>o.value===value))input.add(new Option(value,value));
+    input.value=value;
+   }
+   if(!form.elements.sort.value||pinnedOnly&&form.elements.sort.value==='rating')form.elements.sort.value='visit';
+  }
+  function updateURL(f){
+   const url=new URL('./journals.html',location.href);
+   if(mine)url.searchParams.set('view','mine');
+   for(const [key,value]of Object.entries(f))if(value&&!(key==='sort'&&value==='visit'))url.searchParams.set(key,value);
+   if(updates?.isOpen())url.searchParams.set('updates','1');
+   history.replaceState(history.state,'',url);
+  }
+  const returnKey=()=>`journal-return:${location.pathname}${location.search}`;
+  function saveReturn(card,focus){
+   try{
+    sessionStorage.setItem(returnKey(),JSON.stringify({y:scrollY,id:card?.dataset.journalId,offset:card?.getBoundingClientRect().top,focus,batch,...curation?.snapshot()}));
+   }catch{}
+  }
+  function returnState(){
+   try{const key=returnKey(),saved=JSON.parse(sessionStorage.getItem(key));if(saved)sessionStorage.removeItem(key);return saved;}catch{return null;}
+  }
+  function readURL(record){
+   const href=new URL('./journal.html',location.href);
+   href.searchParams.set('id',record.id);
+   if(!mine)href.searchParams.set('context','public');
+   href.searchParams.set('return',location.pathname+location.search);
+   return href;
+  }
+  function chooseTheme(id,focus=false){
+   themeSelect.value=id;
+   form.elements.kind.value='';
+   curation?.applyTheme(id,focus);
+   changeFilters();
+  }
+  function changeFilters(){batch=C.batchSize;void render().catch(failure);}
   function resetFilters(keepCity=false){
-   const selected=keepCity?citySelect.value:'';
-   resetting=true;form.reset();resetting=false;form.elements.kind.value='';citySelect.value=selected;
-   void render().catch(failure);(keepCity?form.elements.q:citySelect.disabled?form.elements.q:citySelect).focus({preventScroll:true});
+   const selected=keepCity?citySelect.value:'',country=keepCity?cityCountry:'';
+   for(const name of ['q','region','year','theme','kind','status','visibility'])form.elements[name].value='';
+   form.elements.sort.value='visit';
+   citySelect.value=selected;cityCountry=country;pinnedOnly=false;
+   changeFilters();
+   (keepCity||citySelect.disabled?form.elements.q:citySelect).focus({preventScroll:true});
   }
-  function showEmpty(f){
+  function showEmpty(f,cityPending){
    empty.replaceChildren();empty.hidden=false;
-   let title='暂时没有符合条件的手记',description='试试调整搜索、年份或主题，也可以清除筛选，看看其他旅行记忆。';
-   const selected=cities.find(c=>c.name===f.city),actions=node('div','','journal-empty-actions');
-   if(f.city&&cityState==='loading'){
-    title='正在核对所选城市…';description='城市列表读取完成后，会显示这座城市的手记。';
+   let heading='没有符合条件的手记',description='当前条件下还没有手记。试试调整筛选，看看其他旅行记忆。';
+   const selected=cities.find(c=>c.name===f.city&&(!f.cityCountry||f.cityCountry===c.country));
+   const actions=node('div','','journal-empty-actions');
+   if(cityPending){
+    heading='正在核对所选城市…';description='城市列表读取完成后，会显示这座城市的手记。';
    }else if(f.city&&cityState==='error'){
-    title='城市列表暂时无法读取';description='请在筛选区重试加载城市；也可以清除筛选，继续浏览已有手记。';
+    heading='城市列表暂时无法读取';description='可重试加载城市，或清除筛选继续浏览。';
+   }else if(themeFailed&&f.theme){
+    heading='当前主题暂时无法确认';description='请重试读取主题，或移除主题继续浏览。';
+   }else if(f.browse==='pinned'){
+    heading='当前范围暂无置顶手记';description='退出置顶精选后可查看原筛选范围的手记。';
+    actions.append(btn('退出置顶精选',()=>{pinnedOnly=false;changeFilters();$('#journal-pinned-only').focus({preventScroll:true});},'journal-primary'));
    }else if(f.city&&!selected){
-    title='所选城市不在当前已到访列表中';description='这座城市可能已被隐藏或调整。请重新选择城市，或浏览全部手记。';
+    heading='所选城市不在当前已到访列表中';description='可以重新选择城市，或浏览全部手记。';
    }else if(selected){
-    const hasCityJournals=E.filter(all,{city:selected.name}).length>0;
-    if(hasCityJournals){
-     title=`没有符合条件的「${selected.name}」手记`;
-     description='这座城市有可查看的手记，但没有匹配当前的其他条件。可以保留城市，清除搜索、年份、主题等筛选。';
+    if(E.filter(all,{city:selected.name,cityCountry:f.cityCountry}).length){
+     heading=`没有符合条件的「${selected.name}」手记`;
+     description='这座城市有手记。可以保留城市，清除其他筛选。';
      actions.append(btn('仅看这座城市',()=>resetFilters(true),'journal-primary'));
     }else{
-     title=`还没有「${selected.name}」的${mine?'':'公开'}手记`;
-     description=mine?'这座城市已计入旅行足迹，还没有关联到它的手记。以后写作时可在“关联城市”中选择它。':'这座城市已在旅行足迹中点亮，公开的景点手记还在慢慢补充。可以先看看城市足迹，或浏览其他手记。';
+     heading=`还没有「${selected.name}」的${mine?'':'公开'}手记`;
+     description='可以先看看城市足迹，或浏览其他手记。';
     }
     actions.append(link('查看城市足迹',`./index.html?city=${encodeURIComponent(selected.name)}`,'journal-empty-link'));
    }
-   if(Object.entries(f).some(([k,v])=>v&&!(k==='sort'&&v==='visit')))actions.append(btn('浏览全部手记',()=>resetFilters()));
-   empty.append(node('span','','ui-icon icon-list'),node('h3',title),node('p',description),actions);
-   empty.querySelector('.ui-icon').setAttribute('aria-hidden','true');
+   if(Object.entries(f).some(([key,value])=>value&&!(key==='sort'&&value==='visit')))actions.append(btn('清除筛选，浏览全部手记',()=>resetFilters()));
+   empty.append(node('span','','ui-icon icon-list'),node('h3',heading),node('p',description),actions);
+   empty.firstChild.setAttribute('aria-hidden','true');
+  }
+  async function mediaRows(ids){
+   const needed=ids.filter(id=>!pendingMedia.has(id)&&!mediaCache.has(id));
+   if(needed.length){
+    const pending=S.media(needed).then(rows=>{
+     const index=new Map(rows.map(row=>[row.id,row]));
+     needed.forEach(id=>mediaCache.set(id,index.get(id)||null));
+    }).finally(()=>needed.forEach(id=>pendingMedia.delete(id)));
+    needed.forEach(id=>pendingMedia.set(id,pending));
+   }
+   await Promise.all(new Set(ids.map(id=>pendingMedia.get(id)).filter(Boolean)));
+   return ids.map(id=>mediaCache.get(id));
+  }
+  function cardFor(j){
+   const signature=JSON.stringify([j.content,j.place,j.status,j.visibility,Boolean(j.draft&&j.version)]),cached=cardCache.get(j.id);
+   if(cached?.signature===signature)return cached.card;
+   const card=node('article','','journal-card');card.dataset.journalId=j.id;
+   const c=j.content,coverId=C.coverId(j),name=E.title(c,j.place),coverLink=link('','#');
+   const coverArea=node('div','','journal-card-media');
+   const frame=node('div','','journal-cover'),placeholder=node('span',coverId?'':'暂无照片','journal-no-photo');
+   coverLink.setAttribute('aria-label',`翻开${name}`);
+   frame.append(placeholder);coverLink.append(frame);coverArea.append(coverLink);
+   if(coverId){
+    let loading=false;
+    function showFailure(){
+     frame.replaceChildren(placeholder);
+     if(coverArea.querySelector('.journal-image-error'))return;
+     const error=node('div','','journal-image-error');
+     const retry=btn('重新加载照片',()=>{error.remove();void card.loadCover();});
+     error.append(node('span','照片暂时无法加载'),retry);coverArea.append(error);
+    }
+    card.loadCover=async()=>{
+     if(loading)return;
+     loading=true;
+     try{
+      const medium=(await mediaRows([coverId]))[0];
+      if(!medium){placeholder.textContent='暂无照片';card.loadCover=null;return;}
+      const img=await image(medium);
+      if(img.dataset.loadError){showFailure();return;}
+      img.addEventListener('error',showFailure,{once:true});
+      img.addEventListener('load',()=>card.loadCover=null,{once:true});
+      frame.replaceChildren(img);
+     }catch{showFailure();}
+     finally{loading=false;}
+    };
+   }
+   const heading=node('h3'),titleLink=link(name,'#'),moreLink=link('翻开这篇 →','#');
+   heading.append(titleLink);
+   const location=mine?[j.place.name,j.place.country,j.place.location]:[j.place.city_name,j.place.name];
+   card.append(coverArea,node('p',[...new Set(location.filter(Boolean))].join(' · ')),heading);
+   card.append(meta(j),node('p',c.body||'暂无感受文字','journal-excerpt'));
+   if(mine)card.append(node('p',`${E.statuses[j.status]} · ${j.visibility==='public'?'公开':'仅自己'}${j.draft&&j.version?' · 有私有修订草稿':''}`,'status-muted'));
+   const bottom=node('div','','journal-card-bottom');bottom.append(tags(c),moreLink);
+   const themes=themeTags(c,'./journals.html',mine);
+   if(!mine)themes.querySelectorAll('a').forEach(a=>a.addEventListener('click',event=>{
+    if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+    event.preventDefault();
+    const id=new URL(a.href).searchParams.get('theme');chooseTheme(themeSelect.value===id?'':id,true);
+   }));
+   if(mine)card.append(themes);else heading.after(themes);
+   card.append(bottom);
+   for(const [a,role] of [[coverLink,'cover'],[titleLink,'title'],[moreLink,'more']]){
+    a.dataset.journalRead=role;
+    a.addEventListener('click',()=>saveReturn(card,role));
+   }
+   cardCache.set(j.id,{signature,card});
+   return card;
+  }
+  let coverObserver;
+  if(window.IntersectionObserver)coverObserver=new IntersectionObserver(entries=>{
+   for(const {target,isIntersecting} of entries)if(isIntersecting){
+    coverObserver.unobserve(target);
+    void target.loadCover?.();
+   }
+  },{rootMargin:'240px'});
+  async function render({anchor=false,changedId=null}={}){
+   const f=filters();
+   updateURL(f);syncUpdates();curation?.drawFilters(f);
+   const pending=Boolean(f.city&&cityState==='loading');
+   const unavailable=Boolean(f.city&&cityState!=='loading'&&(cityState==='error'||!knownCity(f)));
+   const canList=phase==='ready'||phase==='error'&&all.length>0;
+   const matching=!canList||pending||unavailable?[]:mine?E.filter(all,f):C.results(all,f);
+   items=matching;
+   const distribution=mine?null:C.distribution(cities,matching);
+   const ready=canList&&!pending&&!unavailable;
+   curation?.drawResults({items,distribution,cityState,limit:batch,ready});
+   title.textContent=mine?'我的记录':f.theme?`${E.themes[f.theme]}手记`:'公开手记';
+   const count=$('#journal-count');
+   const locality=distribution?.groups.length?` · ${distribution.groups.length} 座城市`:` · ${new Set(matching.map(j=>j.place.id)).size} 个地点`;
+   const prefix=themeFailed&&f.theme||phase==='error'?'已读取 ':'';
+   const fullCount=`${prefix}${matching.length} 篇${mine?'':'公开'}手记${locality}`;
+   if(!ready)count.textContent='';
+   else if(mine)count.textContent=fullCount;
+   else count.replaceChildren(node('span',fullCount,'curation-count-desktop'),
+    node('span',`${prefix}${matching.length} 篇${locality}`,'curation-count-mobile'));
+   if(phase==='ready'){
+    const allUnrated=f.sort==='rating'&&!pinnedOnly&&matching.length&&matching.every(j=>j.content.rating==null);
+    status(themeFailed?'部分手记主题暂时无法读取，可重试。':pending?'正在核对所选城市…':allUnrated?'当前范围暂无评分':'',themeFailed);
+    $('#journal-retry').hidden=!themeFailed;
+   }
+   if(phase==='loading'){status('正在读取手记…');return;}
+   empty.hidden=true;
+   if(!matching.length&&(canList||pending||unavailable))showEmpty(f,pending);
+   const rendered=mine?matching:matching.slice(0,batch);
+   const anchorNode=anchor?[...grid.children].find(n=>n.dataset.journalId!==changedId&&n.getBoundingClientRect().bottom>0&&n.getBoundingClientRect().top<innerHeight):null;
+   const savedAnchor=anchorNode?{id:anchorNode.dataset.journalId,top:anchorNode.getBoundingClientRect().top}:null;
+   // Coordinate failures never block the list. Individual covers load near the viewport.
+   const cards=rendered.map(j=>{
+    const card=cardFor(j);
+    card.querySelectorAll('[data-journal-read]').forEach(a=>a.href=readURL(j));
+    pinning.decorate(card,j);
+    return card;
+   });
+   const focused=document.activeElement;
+   coverObserver?.disconnect();
+   grid.replaceChildren(...cards);
+   for(const card of cards)if(card.loadCover){if(coverObserver)coverObserver.observe(card);else void card.loadCover();}
+   if(grid.contains(focused))focused.focus({preventScroll:true});
+   if(savedAnchor){
+    const restored=cards.find(card=>card.dataset.journalId===savedAnchor.id);
+    if(restored)window.scrollBy({top:restored.getBoundingClientRect().top-savedAnchor.top,behavior:'instant'});
+   }
+   updates?.listRendered();
+  }
+  async function loadRecords(){
+   const request=++recordRequest;
+   phase='loading';syncUpdates();status('正在读取手记…');$('#journal-retry').hidden=true;
+   try{
+    let missingThemes=false;
+    const records=await S.records(mine,mine?undefined:{onThemeError:()=>{missingThemes=true;}});
+    if(request!==recordRequest)return;
+    all=mine?records:records.filter(P.eligible);
+    themeFailed=missingThemes;phase='ready';options();curation?.setRecords(all);
+    await render();
+   }catch(error){
+    if(request!==recordRequest)return;
+    phase='error';failure(error);await render();
+   }
   }
   async function loadCities(){
    if(cityRetry.disabled)return;
    const restoreFocus=document.activeElement===cityRetry;
    cityState='loading';citySelect.disabled=true;cityRetry.disabled=true;cityRetry.hidden=true;
-   cityHelp.textContent='正在读取已到访城市…';cityHelp.classList.remove('journal-error');citySelect.setAttribute('aria-busy','true');
-   syncUpdates();
+   cityHelp.textContent='正在读取已到访城市…';cityHelp.classList.remove('journal-error');
+   citySelect.setAttribute('aria-busy','true');syncUpdates();
    try{
-    cities=await S.visitedCities();cityState='ready';regionOptions();cityOptions();citySelect.disabled=false;
-    cityHelp.textContent=`共 ${cities.length} 座已到访城市，含暂无手记的城市。城市与国家 / 地区可切换筛选，其他条件可叠加；城市仅按手记的“关联城市”匹配。`;
+    cities=await S.visitedCities();cityState='ready';options();cityOptions();citySelect.disabled=false;
+    cityHelp.textContent=mine?`共 ${cities.length} 座已到访城市，含暂无手记的城市。城市与国家 / 地区可切换筛选。`:'';
    }catch{
-    cityState='error';cityHelp.textContent='已到访城市暂时无法读取，请重试。其他手记筛选仍可使用。';cityHelp.classList.add('journal-error');cityRetry.hidden=false;
+    cityState='error';cityHelp.textContent='已到访城市暂时无法读取，可重试。其他手记筛选仍可使用。';
+    cityHelp.classList.add('journal-error');cityRetry.hidden=false;
    }finally{cityRetry.disabled=false;citySelect.removeAttribute('aria-busy');}
    if(restoreFocus&&cityState==='ready')citySelect.focus({preventScroll:true});
-   syncUpdates();
-   // Catalogue metadata alone must not re-download the unfiltered photo list.
-   if(citySelect.value)await render().catch(failure);
+   await render();
   }
-  async function cardFor(j){
-   const signature=JSON.stringify([j.content,j.place,j.status,j.visibility,Boolean(j.draft&&j.version)]),cached=cardCache.get(j.id);
-   if(cached?.signature===signature)return cached.promise;
-   const promise=(async()=>{
-    const card=node('article','','journal-card');card.dataset.journalId=j.id;
-    const c=j.content,coverId=c.cover_id||c.photos?.[0]?.id,coverLink=link('','#');coverLink.setAttribute('aria-label',`翻开${E.title(c,j.place)}`);coverLink.append(await cover(mediaCache.get(coverId)));
-    const title=node('h3');title.append(link(E.title(c,j.place),'#'));card.append(coverLink,node('p',[j.place.name,j.place.country,j.place.location].filter(Boolean).join(' · ')),title,meta(j),node('p',c.body||'暂无感受文字','journal-excerpt'));
-    if(mine)card.append(node('p',`${E.statuses[j.status]} · ${j.visibility==='public'?'公开':'仅自己'}${j.draft&&j.version?' · 有私有修订草稿':''}`,'status-muted'));
-    const bottom=node('div','','journal-card-bottom');bottom.append(tags(c),link('翻开这篇 →','#'));card.append(bottom);
-    card.querySelectorAll('a').forEach(a=>{a.dataset.journalRead='';a.addEventListener('click',()=>{try{const key=location.pathname+location.search;sessionStorage.setItem(`journal-scroll:${key}`,String(window.scrollY));sessionStorage.setItem(`journal-anchor:${key}`,JSON.stringify({id:j.id,offset:card.getBoundingClientRect().top}));}catch{}});});card.insertBefore(themeTags(c,'./journals.html',mine),bottom);return card;
-   })();cardCache.set(j.id,{signature,promise});return promise;
+  applyParams(params);updateURL(filters());
+  const saved=returnState();
+  if(saved){
+   if(Number.isSafeInteger(saved.batch)&&saved.batch>=C.batchSize)batch=saved.batch;
+   curation?.restore(saved);
   }
-  async function render({anchor=false,changedId=null}={}){const version=++token,f=filters();
-   const pending=cityState==='loading'&&f.city,unavailable=cityState==='ready'&&f.city&&!cities.some(c=>c.name===f.city);
-   const filtered=pending||unavailable?[]:E.filter(all,f);
-   const items=mine?filtered:f.theme
-    ?[...P.gridOrder(filtered.filter(j=>E.themeRank(j,f.theme)===0)),...P.gridOrder(filtered.filter(j=>E.themeRank(j,f.theme)===1))]
-    :P.gridOrder(filtered);
-   const u=new URL('./journals.html',location.href);if(mine)u.searchParams.set('view','mine');for(const [k,v]of Object.entries(f))if(v&&!(k==='sort'&&v==='visit'))u.searchParams.set(k,v);if(updates?.isOpen())u.searchParams.set('updates','1');history.replaceState(history.state,'',u);
-   syncUpdates();
-   if(phase==='loading'){status('正在读取手记…');return;}if(phase==='error')return;
-   const anchorNode=anchor?[...grid.children].find(n=>n.dataset.journalId!==changedId&&n.getBoundingClientRect().bottom>0&&n.getBoundingClientRect().top<innerHeight):null;
-   const savedAnchor=anchorNode?{id:anchorNode.dataset.journalId,top:anchorNode.getBoundingClientRect().top}:null;
-   $('#journal-count').textContent=pending?'正在读取城市手记…':`${items.length} 篇${mine?'':'公开'}手记 · ${new Set(items.map(j=>j.place.id)).size} 个地点`;status(pending?'正在核对所选城市…':'');
-   pinNote.hidden=mine||!items.some(j=>P.pinned(j));pinNote.textContent=`${f.theme?'主主题在前，同类内置顶优先，':'置顶优先，'}其余按${{visit:'最近到访',rating:'评分最高',updated:'最近更新'}[f.sort]||'最近到访'}排序`;
-   empty.hidden=true;if(!items.length)showEmpty(f);
-   // Fetch only media referenced by this authorized result set; no global private index.
-   const ids=[...new Set(items.flatMap(j=>(j.content.photos||[]).map(p=>p.id)))].filter(id=>!mediaCache.has(id));
-   const media=await S.media(ids);media.forEach(m=>mediaCache.set(m.id,m));if(version!==token)return;
-   const cards=await Promise.all(items.map(j=>cardFor(j)));if(version!==token)return;
-   cards.forEach((card,i)=>{const j=items[i],href=new URL('./journal.html',location.href);href.searchParams.set('id',j.id);href.searchParams.set('return',location.pathname+location.search);card.querySelectorAll('[data-journal-read]').forEach(a=>a.href=href);pinning.decorate(card,j);});
-   grid.replaceChildren(...cards);
-   if(savedAnchor){const restored=[...grid.children].find(n=>n.dataset.journalId===savedAnchor.id);if(restored)window.scrollBy({top:restored.getBoundingClientRect().top-savedAnchor.top,behavior:'instant'});}
-   updates?.listRendered();
-  }
-  form.addEventListener('submit',e=>e.preventDefault());
+  retryList=kind=>kind==='city'?loadCities():loadRecords();
+  $('#journal-retry').onclick=()=>void loadRecords();
+  cityRetry.onclick=()=>void loadCities().catch(failure);
+  form.addEventListener('submit',event=>event.preventDefault());
   form.addEventListener('input',event=>{
-   // A city reference is optional and country text is free-form in old journals.
-   // Switch geographic scopes instead of hiding linked journals behind stale text.
    if(event.target===themeSelect)form.elements.kind.value='';
-   if(event.target===citySelect)form.elements.region.value='';
-   if(event.target===form.elements.region)citySelect.value='';
-   void render().catch(failure);
+   if(event.target===citySelect){form.elements.region.value='';cityCountry='';}
+   if(event.target===form.elements.region){citySelect.value='';cityCountry='';}
+   if(event.target===form.elements.sort)pinnedOnly=false;
+   changeFilters();
   });
-  form.addEventListener('reset',()=>{form.elements.kind.value='';if(!resetting)setTimeout(()=>void render().catch(failure),0);});cityRetry.onclick=()=>void loadCities().catch(failure);
+  form.addEventListener('reset',event=>{event.preventDefault();resetFilters();});
   if(!mine){
-   window.addEventListener('journal-updates-clear',()=>{for(const name of ['q','region','city','year','kind','theme'])form.elements[name].value='';void render().catch(failure);});
-   window.addEventListener('journal-updates-history',()=>{const before=JSON.stringify(filters());applyParams(new URLSearchParams(location.search));if(before===JSON.stringify(filters()))syncUpdates();else void render().catch(failure);});
+   window.addEventListener('journal-updates-read',()=>saveReturn(null,'journal-updates-open'));
+   window.addEventListener('journal-updates-clear',()=>{
+    for(const name of ['q','region','city','year','kind','theme'])form.elements[name].value='';
+    cityCountry='';changeFilters();
+   });
+   window.addEventListener('journal-updates-history',()=>{
+    const before=JSON.stringify(filters());
+    applyParams(new URLSearchParams(location.search));
+    if(before===JSON.stringify(filters()))syncUpdates();else changeFilters();
+   });
   }
   await Promise.all([loadRecords(),loadCities()]);
-  try{if(!updates?.isOpen()){const key=location.pathname+location.search,y=Number(sessionStorage.getItem(`journal-scroll:${key}`));if(y)window.scrollTo({top:y,behavior:'instant'});const saved=JSON.parse(sessionStorage.getItem(`journal-anchor:${key}`)),card=saved&&[...grid.children].find(n=>n.dataset.journalId===saved.id);if(card&&Number.isFinite(saved.offset))window.scrollBy({top:card.getBoundingClientRect().top-saved.offset,behavior:'instant'});}}catch{}
+  if(!saved||updates?.isOpen())return;
+  requestAnimationFrame(()=>{
+   if(Number.isFinite(saved.y))window.scrollTo({top:saved.y,behavior:'instant'});
+   const card=[...grid.children].find(item=>item.dataset.journalId===saved.id);
+   if(card&&Number.isFinite(saved.offset))window.scrollBy({top:card.getBoundingClientRect().top-saved.offset,behavior:'instant'});
+   const target=card?[...card.querySelectorAll('[data-journal-read]')].find(a=>a.dataset.journalRead===saved.focus):document.getElementById(saved.focus);
+   target?.focus({preventScroll:true});
+  });
  }
  async function detail(){const id=params.get('id'),publicOnly=params.get('context')==='public';$('#journal-back').href=returnURL();if(!id||!/^[0-9a-f-]{36}$/i.test(id)){status('这篇手记暂时不可用。');return;}const j=await S.detail(id,false,{publicOnly});if(!j){status('这篇手记暂时不可用。');return;}
   const article=$('#journal-article');article.hidden=false;status('');await readArticle(article,j);document.title=`${E.title(j.content,j.place)}｜景点手记`;

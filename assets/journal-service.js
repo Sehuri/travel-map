@@ -20,17 +20,17 @@
   client.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT')location.reload();});
   return {owner};
  }
- async function importedThemes(ids){
+ async function importedThemes(ids,{strict=false}={}){
   if(!ids.length)return [];
   const result=await client.from('journal_theme_backfill').select('version_id,primary_theme,secondary_theme').in('version_id',ids);
-  if(['42P01','PGRST205'].includes(result.error?.code))return [];
+  if(!strict&&['42P01','PGRST205'].includes(result.error?.code))return [];
   return check(result)||[];
  }
  function versionContent(content={},fallback=null){
   if('primary_theme' in content||'secondary_theme' in content||!fallback)return content;
   return {...content,primary_theme:fallback.primary_theme??null,secondary_theme:fallback.secondary_theme??null};
  }
- async function records(mine=false){
+ async function records(mine=false,{onThemeError}={}){
   if(mine&&!owner)throw new Error('当前账号无权访问我的记录');
   const entries=check(await client.from(mine?'journal_entries':'journal_public_entries').select('*'));
   if(!entries.length)return [];
@@ -38,7 +38,11 @@
   const [versions,drafts,places,imports]=await Promise.all([
    ids.length?client.from('journal_versions').select('*').in('id',ids).then(check):[],
    mine?client.from('journal_drafts').select('*').then(check):[],
-   client.from('journal_places').select('*').then(check),importedThemes(ids)
+   client.from('journal_places').select('*').then(check),importedThemes(ids,{strict:Boolean(onThemeError)}).catch(error=>{
+    if(!onThemeError)throw error;
+    onThemeError(error);
+    return [];
+   })
   ]);
   const themeByVersion=new Map(imports.map(row=>[row.version_id,row]));
   return entries.map(e=>{
@@ -121,7 +125,7 @@
   const engine=window.TRAVEL_VISIT_ENGINE;
   if(!engine)throw new Error('城市筛选暂时不可用，请刷新页面后重试。');
   return engine.uniqueCities(engine.mergeCityVisits(window.TRAVEL_DATA?.visits||[],rows,[]))
-   .map(c=>({name:c.name,country:c.country,region:c.region,coverUrl:c.coverUrl}))
+   .map(c=>({name:c.name,country:c.country,region:c.region,coverUrl:c.coverUrl,coord:c.coord}))
    .sort((a,b)=>a.name.localeCompare(b.name,'zh-CN'));
  }
  async function linked(id){const j=check(await client.rpc('journal_linked_journey',{p_id:id}));if(!j)return null;if(j.builtin){const base=window.TRAVEL_DATA?.journeys?.find(b=>b.slug===j.slug);return base?{slug:base.slug,title:base.title}:null;}return j;}

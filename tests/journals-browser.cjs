@@ -154,6 +154,7 @@ page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{if(d.type()=
   await page.setViewportSize({width:390,height:844});await menu.click();await page.getByRole('button',{name:'置顶手记',exact:true}).waitFor();await page.screenshot({path:path.join(out,'pin-mobile-menu.png'),animations:'disabled'});await page.getByRole('button',{name:'关闭手记操作'}).click();await page.setViewportSize({width:1440,height:1000});
   await page.goto(`${base}/journals.html?city=宣城`);await page.locator('.journal-card').first().waitFor();
   await page.locator('[name=theme]').selectOption('river');
+  await page.locator('#journal-more-filters').click();
   await page.locator('[name=sort]').selectOption('rating');await page.locator('#journal-updates-open').click();await page.locator('.journal-update-row').waitFor();assert.equal(await page.locator('.journal-update-row').count(),1);assert.equal(await page.locator('#journal-updates-count').innerText(),'1 篇手记');assert.match(await page.locator('#journal-updates-range').innerText(),/宣城.*川流/);
   await page.screenshot({path:path.join(out,'updates-desktop.png'),animations:'disabled'});for(const width of [1440,1024,834,390,320]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));const box=await page.locator('#journal-updates').boundingBox();assert(box&&Math.abs(box.width-(width<1024?width:480))<2,`panel width ${width}: ${box?.width}`);if(width===390)await page.screenshot({path:path.join(out,'updates-mobile.png'),animations:'disabled'});}
   await page.setViewportSize({width:1440,height:1000});await page.goBack();await page.locator('#journal-updates').waitFor({state:'hidden'});assert.equal(await page.locator('[name=sort]').inputValue(),'rating');await page.goForward();await page.locator('#journal-updates').waitFor({state:'visible'});
@@ -161,8 +162,11 @@ page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{if(d.type()=
   await page.goto(`${base}/journals.html?city=宣城&sort=rating&q=不存在的内容`);await page.locator('#journal-updates-open').click();await page.getByText('当前筛选下暂无手记更新').waitFor();await page.screenshot({path:path.join(out,'updates-filter-empty.png'),animations:'disabled'});await page.getByRole('button',{name:'清除筛选，查看全部'}).click();await page.locator('.journal-update-row').waitFor();assert.equal(await page.locator('[name=sort]').inputValue(),'rating');assert.equal(await page.locator('[name=q]').inputValue(),'');assert.equal(await page.locator('[name=city]').inputValue(),'');await page.locator('#journal-updates-close').click();await page.locator('#journal-updates').waitFor({state:'hidden'});
   await page.goto(`${base}/journals.html?city=宣城`);await page.locator('.journal-card').first().waitFor();assert.equal(await page.locator('.journal-card').count(),1);await page.screenshot({path:path.join(out,'city-result-desktop.png'),fullPage:true});
   await page.locator('[name=q]').fill('无匹配词');await page.getByText('没有符合条件的「宣城」手记').waitFor();await page.getByRole('button',{name:'仅看这座城市'}).click();await page.locator('.journal-card').first().waitFor();assert.equal(await page.locator('[name=city]').inputValue(),'宣城');assert.equal(await page.locator('[name=q]').inputValue(),'');
+  await page.locator('#journal-more-filters').click();
   await page.locator('[name=region]').selectOption({label:'本地验证地区'});assert.equal(await page.locator('[name=city]').inputValue(),'');await page.locator('[name=city]').selectOption('宣城');assert.equal(await page.locator('[name=region]').inputValue(),'');
   await page.locator('.journal-card h3 a').click();await page.locator('#journal-back').click();await page.locator('.journal-card').first().waitFor();assert.equal(await page.locator('[name=city]').inputValue(),'宣城');
+  // Exploration and the distribution map use the exact city and country together.
+  await serial;await db.exec('reset role');await db.query("update journal_places set country='中国' where id=$1",[stablePlace]);
   await page.goto(`${base}/index.html`,{waitUntil:'commit'});
   await page.locator('.home-theme-explore').click();
   await page.waitForURL(`${base}/journal-themes.html`);
@@ -185,7 +189,7 @@ page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{if(d.type()=
   await page.goBack();
   await page.locator('.theme-record').waitFor();
   await page.setViewportSize({width:1440,height:1000});
-  await serial;await db.exec('reset role');await db.query('update journal_places set city_name=null where id=$1',[stablePlace]);
+  await serial;await db.exec('reset role');await db.query("update journal_places set city_name=null,country='本地验证地区' where id=$1",[stablePlace]);
   await page.goto(`${base}/journal-themes.html?theme=river`);
   await page.locator('.theme-unlinked summary').click();
   assert(await page.locator('.theme-unlinked .theme-record').isVisible());
@@ -220,9 +224,9 @@ page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{if(d.type()=
   await page.goto(`${base}/journals.html?view=mine&kind=nature`);
   await page.getByText('没有符合条件的手记',{exact:false}).waitFor();
   assert.equal(new URL(page.url()).searchParams.get('kind'),'nature');
-  await page.getByRole('button',{name:'清除筛选'}).click();await page.getByText('2 篇手记 · 1 个地点',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'清除筛选',exact:true}).click();await page.getByText('2 篇手记 · 1 个地点',{exact:true}).waitFor();
   await page.locator('#journal-filters [name=q]').fill('独立区域');await page.getByText('2 篇手记 · 1 个地点',{exact:true}).waitFor();
-  await page.evaluate(()=>window.scrollTo({top:350,behavior:'instant'}));await page.locator('.journal-card h3 a').last().click();await page.locator('#journal-article h1').waitFor();const savedY=await page.evaluate(()=>Number(sessionStorage.getItem('journal-scroll:'+new URLSearchParams(location.search).get('return'))));await page.locator('#journal-back').click();await page.waitForFunction(y=>Math.abs(window.scrollY-y)<2,savedY);
+  await page.evaluate(()=>window.scrollTo({top:350,behavior:'instant'}));await page.locator('.journal-card h3 a').last().click();await page.locator('#journal-article h1').waitFor();const savedY=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('journal-return:'+new URLSearchParams(location.search).get('return'))).y);await page.locator('#journal-back').click();await page.waitForFunction(y=>Math.abs(window.scrollY-y)<2,savedY);
   await page.locator('.journal-card').first().waitFor();assert.equal(await page.locator('#journal-filters [name=q]').inputValue(),'独立区域');
   for(const width of [390,768,1024,1440]){await page.setViewportSize({width,height:900});await page.goto(`${base}/journals.html?view=mine`);await page.locator('.journal-card').first().waitFor();assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:path.join(out,`list-${width}.png`),fullPage:true});}
   await page.setViewportSize({width:390,height:844});await page.goto(`${base}/journal-edit.html?id=${second}`);await page.locator('#journal-editor-form').waitFor({state:'visible'});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await capture('editor-mobile.png');

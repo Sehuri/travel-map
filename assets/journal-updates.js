@@ -12,8 +12,8 @@
   trigger.hidden=false;
   const marked=()=>new URL(location.href).searchParams.get('updates')==='1';
   const listURL=()=>{const u=new URL(location.href);u.searchParams.delete('updates');return u;};
-  const storageKey=()=>{const u=new URL('./journals.html',location.href);for(const k of ['q','region','city','year','kind','theme','sort']){const v=snapshot.filters[k];if(v&&!(k==='sort'&&v==='visit'))u.searchParams.set(k,v);}return `journal-updates:${u.pathname}${u.search}`;};
-  const key=()=>JSON.stringify(['q','region','city','year','kind','theme','sort'].map(k=>snapshot.filters[k]||(k==='sort'?'visit':'')));
+  const storageKey=()=>{const u=new URL('./journals.html',location.href);for(const k of ['q','region','city','cityCountry','year','kind','theme','sort']){const v=snapshot.filters[k];if(v&&!(k==='sort'&&v==='visit'))u.searchParams.set(k,v);}return `journal-updates:${u.pathname}${u.search}`;};
+  const key=()=>JSON.stringify(['q','region','city','cityCountry','year','kind','theme','sort'].map(k=>snapshot.filters[k]||(k==='sort'?'visit':'')));
   function stored(){try{const p=JSON.parse(sessionStorage.getItem(storageKey()));return p&&Number.isFinite(p.top)&&p.top>=0&&Number.isFinite(p.y)&&p.y>=0?p:null;}catch{return null;}}
   function remember(){
    if(!dialog.open)return;
@@ -92,6 +92,7 @@
      for(const item of group.items){
       const j=item.record,url=new URL('./journal.html',location.href);url.searchParams.set('id',j.id);url.searchParams.set('context','public');url.searchParams.set('return',location.pathname+location.search);
       const row=link('',url,'journal-update-row');row.dataset.updateId=j.id;
+      row.addEventListener('click',()=>window.dispatchEvent(new Event('journal-updates-read')));
       const time=node(item.when?'time':'span',item.when?`公开更新于 ${item.when.time}`:'更新时间待补充','journal-update-time');
       if(item.when){time.dateTime=j.updated_at;time.title=item.when.full;time.setAttribute('aria-label',`公开更新于 ${item.when.full}`);}
       const body=node('span','','journal-update-body'),place=node('span','','journal-update-place'),title=node('span',E.title(j.content,j.place),'journal-update-title');

@@ -1,23 +1,73 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#ffffff"><link rel="icon" href="./assets/favicon-fuji.png"><link rel="stylesheet" href="./assets/styles.css?v=20261012.1"><link rel="stylesheet" href="./assets/editorial.css?v=20261015.2"><link rel="stylesheet" href="./assets/journals.css?v=20261204.1"><link rel="stylesheet" href="./assets/journal-updates.css?v=20261116.1"><link rel="stylesheet" href="./assets/journal-pinning.css?v=20261117.1"><title>景点手记｜Sehuri 的旅行足迹</title></head>
-<body class="editorial-home journal-page"><a class="skip-link" href="#journal-main">跳到手记内容</a><div id="journal-navigation"></div>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#ffffff"><link rel="icon" href="./assets/favicon-fuji.png"><link rel="stylesheet" href="./assets/styles.css?v=20261012.1"><link rel="stylesheet" href="./assets/editorial.css?v=20261015.2"><link rel="stylesheet" href="./assets/journals.css?v=20261204.1"><link rel="stylesheet" href="./assets/journal-updates.css?v=20261116.1"><link rel="stylesheet" href="./assets/journal-pinning.css?v=20261117.1"><link rel="stylesheet" href="./assets/journal-curation.css?v=20261209.1"><title>景点手记｜Sehuri 的旅行足迹</title></head>
+<body class="editorial-home journal-page journal-list-page"><a class="skip-link" href="#journal-main">跳到手记内容</a><div id="journal-navigation"></div>
 <main id="journal-main" data-page="list"><section class="journal-intro"><div class="journal-width journal-intro-row"><div><p class="eyebrow">PLACES &amp; MOMENTS</p><h1>景点手记</h1><p>城市记下足迹，手记留下当时的心情。</p></div><div class="journal-intro-actions"><a class="journal-outline" href="./journal-themes.html">按主题探索</a><div class="journal-owner" hidden><a href="./journals.html?view=mine">我的记录</a><a class="journal-primary" href="./journal-edit.html">写一篇手记</a></div></div></div></section>
 <section class="journal-width journal-list-area">
 <form id="journal-filters" role="search" aria-label="筛选景点手记">
- <label class="journal-filter-search">搜索<input name="q" type="search" placeholder="搜索地点、位置、标题或感受"></label>
- <label>国家 / 地区<select name="region"><option value="">全部国家 / 地区</option></select></label>
- <label>已到访城市<select name="city" aria-describedby="journal-city-help" disabled><option value="">全部已到访城市</option></select></label>
- <label>年份<select name="year"><option value="">全部年份</option></select></label>
- <label>主题<select name="theme"><option value="">全部主题</option></select></label><input type="hidden" name="kind">
- <label>排序<select name="sort"><option value="visit">最近到访</option><option value="rating">评分最高</option><option value="updated">最近更新</option></select></label>
+ <section class="curation-themes" aria-labelledby="curation-theme-title">
+  <div class="curation-theme-heading">
+   <h2 id="curation-theme-title">按主题翻阅</h2>
+   <select name="theme" aria-label="全部主题"><option value="">全部主题</option></select>
+  </div>
+  <div class="curation-theme-wrap">
+   <div id="curation-theme-strip" class="curation-theme-strip" role="group" aria-label="手记主题"></div>
+   <button type="button" class="curation-strip-arrow curation-strip-prev" aria-label="向前浏览主题" aria-controls="curation-theme-strip"><span class="ui-icon icon-arrow" aria-hidden="true"></span></button>
+   <button type="button" class="curation-strip-arrow curation-strip-next" aria-label="向后浏览主题" aria-controls="curation-theme-strip"><span class="ui-icon icon-arrow" aria-hidden="true"></span></button>
+  </div>
+ </section>
+ <div class="curation-toolbar">
+  <label class="journal-filter-search"><span>搜索</span><i class="ui-icon curation-icon-search" aria-hidden="true"></i><input name="q" type="search" placeholder="搜索地点、位置、标题或感受"></label>
+  <label class="curation-city"><span>已到访城市</span><select name="city" aria-describedby="journal-city-help" disabled><option value="">全部已到访城市</option></select></label>
+  <button id="journal-more-filters" type="button" aria-expanded="false" aria-controls="journal-advanced"><span class="ui-icon icon-filter" aria-hidden="true"></span><span>更多筛选</span><span id="journal-advanced-count" hidden></span></button>
+  <div class="curation-shortcuts" role="group" aria-label="快捷浏览">
+   <button id="journal-pinned-only" type="button" aria-pressed="false"><span class="ui-icon icon-pin" aria-hidden="true"></span>置顶精选</button>
+   <button id="journal-rating-sort" type="button" aria-pressed="false"><span class="ui-icon curation-icon-star" aria-hidden="true"></span>评分最高</button>
+   <button id="journal-random" type="button" disabled><span class="ui-icon curation-icon-random" aria-hidden="true"></span>随机一篇</button>
+  </div>
+ </div>
+ <div id="journal-advanced" class="curation-advanced" hidden>
+  <label>国家 / 地区<select name="region"><option value="">全部国家 / 地区</option></select></label>
+  <label>年份<select name="year"><option value="">全部年份</option></select></label>
+  <label>排序<select name="sort"><option value="visit">最近到访</option><option value="rating">评分最高</option><option value="updated">最近更新</option></select></label>
+ </div>
+ <input type="hidden" name="kind">
  <label class="journal-owner" hidden>状态<select name="status"><option value="">全部状态</option><option value="draft">草稿</option><option value="published">已发布</option><option value="archived">归档</option></select></label>
  <label class="journal-owner" hidden>可见性<select name="visibility"><option value="">全部可见性</option><option value="private">仅自己</option><option value="public">公开</option></select></label>
- <button type="reset">清除筛选</button>
+ <div class="curation-active">
+  <div id="journal-active-filters" role="group" aria-label="已启用的筛选"></div>
+  <button id="journal-clear-filters" type="reset">清除筛选</button>
+ </div>
 </form>
 <div class="journal-filter-help"><p id="journal-city-help" role="status">正在读取已到访城市…</p><button id="journal-city-retry" type="button" hidden>重试加载城市</button></div>
-<div class="journal-list-meta"><div class="journal-list-heading"><h2 id="journal-list-title">公开手记</h2><button id="journal-updates-open" type="button" aria-haspopup="dialog" aria-controls="journal-updates" aria-expanded="false" hidden><span class="ui-icon icon-clock" aria-hidden="true"></span>手记更新</button></div><p id="journal-count" aria-live="polite"></p></div><p id="journal-status" role="status">正在读取手记…</p><button id="journal-retry" hidden>重新加载</button>
-<section id="journal-empty" class="journal-empty" aria-label="手记筛选提示" hidden></section>
-<div id="journal-grid" class="journal-grid"></div></section></main>
+<div class="journal-list-meta">
+ <div class="journal-list-heading"><h2 id="journal-list-title">公开手记</h2><button id="journal-updates-open" type="button" aria-haspopup="dialog" aria-controls="journal-updates" aria-expanded="false" hidden><span class="ui-icon icon-clock" aria-hidden="true"></span>手记更新</button></div>
+ <p id="journal-count" aria-live="polite"></p>
+</div>
+<p id="journal-status" role="status">正在读取手记…</p><button id="journal-retry" type="button" hidden>重新加载</button>
+<div class="curation-results">
+ <aside id="journal-map-panel" class="curation-map" aria-labelledby="journal-map-title">
+  <div class="curation-map-heading">
+   <h3 id="journal-map-title"><span class="ui-icon icon-pin" aria-hidden="true"></span>地图分布</h3>
+   <button id="journal-map-toggle" type="button" aria-expanded="false" aria-controls="journal-map-body">查看地图</button>
+   <span class="curation-map-legend">蓝点为有匹配手记的城市</span>
+  </div>
+  <div id="journal-map-body">
+   <div class="curation-map-visual">
+    <div id="journal-result-map" class="curation-map-canvas" aria-label="公开手记匹配城市地图"></div>
+    <div id="journal-map-preview" class="curation-map-preview" hidden></div>
+   </div>
+   <p id="journal-map-status" role="status"></p>
+   <button id="journal-map-retry" type="button" hidden>重试加载地图</button>
+   <details id="journal-map-places"><summary></summary><ul id="journal-map-cities"></ul></details>
+   <p id="journal-map-missing"></p>
+  </div>
+ </aside>
+ <div class="curation-records">
+  <section id="journal-empty" class="journal-empty" aria-label="手记筛选提示" hidden></section>
+  <div id="journal-grid" class="journal-grid"></div>
+  <button id="journal-load-more" type="button" hidden>继续翻阅</button>
+ </div>
+</div></section></main>
 <dialog id="journal-updates" class="journal-updates-dialog" aria-modal="true" aria-labelledby="journal-updates-title" aria-describedby="journal-updates-description">
  <header class="journal-updates-header">
   <div class="journal-updates-heading"><h2 id="journal-updates-title">最近的手记更新</h2><button id="journal-updates-close" type="button" aria-label="关闭手记更新" autofocus><span class="ui-icon icon-close" aria-hidden="true"></span></button></div>
@@ -30,4 +80,4 @@
 </dialog>
 <footer class="journal-footer">SEHURI · 景点手记，留下每次到访的感受。</footer>
 <script src="./assets/vendor/supabase-js/2.57.4/supabase.js"></script>
-<script src="./assets/supabase-config.js"></script><script src="./assets/data.js?v=20261120.3"></script><script src="./assets/photos.js"></script><script src="./assets/photo-previews.js?v=20261123.2"></script><script src="./assets/photo-preview.js?v=20261124.1"></script><script src="./assets/photo-upload.js?v=20261020.1"></script><script src="./assets/visit-engine.js?v=20261113.1"></script><script src="./assets/journal-engine.js?v=20261204.1"></script><script src="./assets/journal-service.js?v=20261204.1"></script><script src="./assets/journal-updates-engine.js?v=20261204.1"></script><script src="./assets/journal-updates.js?v=20261204.1"></script><script src="./assets/journal-pinning-engine.js?v=20261117.1"></script><script src="./assets/journal-pinning.js?v=20261117.1"></script><script src="./assets/journals.js?v=20261204.1"></script></body></html>
+<script src="./assets/supabase-config.js"></script><script src="./assets/data.js?v=20261120.3"></script><script src="./assets/photos.js"></script><script src="./assets/photo-previews.js?v=20261123.2"></script><script src="./assets/photo-preview.js?v=20261124.1"></script><script src="./assets/photo-upload.js?v=20261020.1"></script><script src="./assets/visit-engine.js?v=20261113.1"></script><script src="./assets/journal-engine.js?v=20261209.1"></script><script src="./assets/journal-service.js?v=20261209.1"></script><script src="./assets/journal-updates-engine.js?v=20261209.1"></script><script src="./assets/journal-updates.js?v=20261209.1"></script><script src="./assets/journal-pinning-engine.js?v=20261117.1"></script><script src="./assets/journal-pinning.js?v=20261117.1"></script><script src="./assets/journal-curation-engine.js?v=20261209.1"></script><script src="./assets/journal-curation-map.js?v=20261209.1"></script><script src="./assets/journal-curation.js?v=20261209.1"></script><script src="./assets/journals.js?v=20261209.1"></script></body></html>

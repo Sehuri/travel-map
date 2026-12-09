@@ -6,6 +6,7 @@
   desert:'大漠', forest:'林间', countryside:'田园', 'old-town':'旧城', heritage:'古迹', streets:'街巷',
   night:'夜色', skyline:'天际', amusement:'乐园', exhibitions:'博览', greenery:'绿境'
  });
+ const cityIdentity=(name,country)=>JSON.stringify([name,country]);
  const isTheme=id=>typeof id==='string'&&Object.hasOwn(themes,id);
  const themeRank=(record,id)=>record.content.primary_theme===id?0:record.content.secondary_theme===id?1:2;
  function validateThemes(content,publish=false){
@@ -17,16 +18,17 @@
  }
  function groupCities(cities,records,theme='',cityThemes=[]){
   const publicRecords=records.filter(record=>record.status==='published'&&record.visibility==='public'&&record.published_version_id);
-  const byCity=new Map(cities.map(city=>[city.name,[]]));
+  const byCity=new Map(cities.map(city=>[cityIdentity(city.name,city.country),[]]));
   const unlinked=[];
   for(const record of filter(publicRecords,{theme})){
-   if(!record.place.city_name)unlinked.push(record);
-   else byCity.get(record.place.city_name)?.push(record);
+   const matches=byCity.get(cityIdentity(record.place.city_name,record.place.country));
+   if(matches)matches.push(record);
+   else if(!record.place.city_name)unlinked.push(record);
   }
   const byIdentity=new Map(cityThemes.filter(item=>isTheme(item.theme)&&item.source)
    .map(item=>[JSON.stringify([item.city,item.country,item.theme]),true]));
   const groups=cities.map(city=>{
-   const journals=byCity.get(city.name);
+   const journals=byCity.get(cityIdentity(city.name,city.country));
    return {city,journals,cityMatch:byIdentity.has(JSON.stringify([city.name,city.country,theme])),
     primaryThemes:[...new Set(journals.map(j=>j.content.primary_theme).filter(isTheme))]};
   }).filter(group=>!theme||group.cityMatch||group.journals.length);
@@ -46,8 +48,13 @@
  function filter(items,f={}){
   const q=(f.q||'').trim().toLocaleLowerCase();
   const date=(a,b)=>(b.content.visit_date||'').localeCompare(a.content.visit_date||'');
-  return items.filter(j=>(!q||[j.place.name,j.place.country,j.place.location,j.content.title,j.content.body].join(' ').toLocaleLowerCase().includes(q))&&(!f.region||j.place.country===f.region)&&(!f.city||j.place.city_name===f.city)&&(!f.year||(j.content.visit_date||'').slice(0,4)===f.year)&&(!f.kind||j.place.kind===f.kind)&&(!f.theme||themeRank(j,f.theme)<2)&&(!f.status||j.status===f.status)&&(!f.visibility||j.visibility===f.visibility))
-   .sort((a,b)=> (f.theme?themeRank(a,f.theme)-themeRank(b,f.theme):0)||(f.sort==='rating'? (b.content.rating??-1)-(a.content.rating??-1)||date(a,b):f.sort==='updated'? (b.updated_at||'').localeCompare(a.updated_at||''):date(a,b))||a.id.localeCompare(b.id));
+  const theme=(a,b)=>f.theme?themeRank(a,f.theme)-themeRank(b,f.theme):0;
+  const stable=(a,b)=>a.id.localeCompare(b.id);
+  return items.filter(j=>(!q||[j.place.name,j.place.country,j.place.location,j.content.title,j.content.body].join(' ').toLocaleLowerCase().includes(q))&&(!f.region||j.place.country===f.region)&&(!f.city||j.place.city_name===f.city&&(!f.cityCountry||j.place.country===f.cityCountry))&&(!f.year||(j.content.visit_date||'').slice(0,4)===f.year)&&(!f.kind||j.place.kind===f.kind)&&(!f.theme||themeRank(j,f.theme)<2)&&(!f.status||j.status===f.status)&&(!f.visibility||j.visibility===f.visibility))
+   .sort((a,b)=>{
+    if(f.sort==='rating')return (b.content.rating??-1)-(a.content.rating??-1)||theme(a,b)||date(a,b)||stable(a,b);
+    return theme(a,b)||(f.sort==='updated'?(b.updated_at||'').localeCompare(a.updated_at||''):date(a,b))||stable(a,b);
+   });
  }
- return {kinds,statuses,themes,isTheme,themeRank,groupCities,title,validate,filter};
+ return {kinds,statuses,themes,cityIdentity,isTheme,themeRank,groupCities,title,validate,filter};
 });
