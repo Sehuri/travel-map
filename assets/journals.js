@@ -85,6 +85,16 @@
   const cardCache=new Map(),mediaCache=new Map(),pendingMedia=new Map();
   const curation=mine?null:window.createJournalCuration({
    E,node,btn,loadThemeImage:async id=>{const medium=(await mediaRows([id]))[0];return medium?image(medium):null;},
+   async loadCustomThemeImage(cover){
+    const img=node('img');img.alt='';img.decoding='async';
+    // Check public album previews and their original before falling back to the representative.
+    const url=S.themeCoverURL(cover);
+    const source=cover.album_url?await window.TRAVEL_PHOTOS.loadImage(url,'grid'):url;
+    if(!source)return null;
+    img.src=source;
+    await img.decode();
+    return img;
+   },
    chooseCity(city){
     cityCountry=city.country;
     citySelect.value=ensureCityOption(city.name,city.country);
@@ -121,6 +131,11 @@
      [...grid.children].find(card=>card.dataset.journalId===firstNew)?.querySelector('h3 a')?.focus();
     }
    }
+  });
+  if(curation)window.initializeJournalThemeCovers({
+   E,S,node,btn,modal,themes:C.themeOrder,
+   selectedTheme:()=>themeSelect.value,
+   onChange:settings=>curation.setCovers(settings)
   });
   const pinning=window.createJournalPinning({E,S,node,link,btn,mine,refresh:()=>loadRecords(),onChange:async(state,id)=>{
    const previous=all.find(j=>j.id===id);

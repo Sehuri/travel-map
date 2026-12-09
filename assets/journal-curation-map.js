@@ -1,42 +1,12 @@
 (function(){
  'use strict';
- const leafletBase='https://unpkg.com/leaflet@1.9.4/dist/leaflet';
- const basemap='https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png?key=cb1_2er4_1_991de9fa689e4c42aeee39c4';
- let library;
- function loadLeaflet(){
-  if(library)return library;
-  library=new Promise((resolve,reject)=>{
-   const script=document.createElement('script'),style=document.createElement('link');
-   const timeout=setTimeout(failed,10000);
-   let scriptReady=false,styleReady=false;
-   function failed(){
-    clearTimeout(timeout);
-    script.remove();style.remove();
-    library=null;reject(new Error('底图组件暂时无法读取'));
-   }
-   function resolveWhenReady(){
-    if(!scriptReady||!styleReady)return;
-    clearTimeout(timeout);resolve(window.L);
-   }
-   script.onerror=style.onerror=failed;
-   style.rel='stylesheet';style.href=leafletBase+'.css';
-   script.src=leafletBase+'.js';
-   style.onload=()=>{styleReady=true;resolveWhenReady();};
-   script.onload=()=>{
-    if(!window.L?.map){failed();return;}
-    scriptReady=true;resolveWhenReady();
-   };
-   document.head.append(style,script);
-  });
-  return library;
- }
  window.createJournalCurationMap=function({chooseCity,node,btn}){
   const $=selector=>document.querySelector(selector);
   const body=$('#journal-map-body'),toggle=$('#journal-map-toggle'),canvas=$('#journal-result-map');
   const status=$('#journal-map-status'),retry=$('#journal-map-retry'),preview=$('#journal-map-preview');
   const cityList=$('#journal-map-cities'),places=$('#journal-map-places'),missing=$('#journal-map-missing');
   const narrow=matchMedia('(max-width: 767px)');
-  let map,layer,tiles,entries=[],lastSignature,previewKey,opener,loading=false,expanded=false,ready=false,cityFailed=false;
+  let amap,map,markers=[],entries=[],lastSignature,previewKey,opener,loading=false,expanded=false,ready=false,cityFailed=false;
   let tileMessage='',tileTimer,fittedRange;
   const cityName=group=>entries.some(other=>other.key!==group.key&&other.city.name===group.city.name)
    ? `${group.city.name}（${group.city.country}）` : group.city.name;
@@ -69,48 +39,60 @@
    const groups=entries.filter(group=>group.located);
    const range=JSON.stringify(groups.map(group=>[group.key,group.city.coord]));
    const signature=JSON.stringify(groups.map(group=>[group.key,group.count,group.city.coord]));
+   const position=group=>window.TRAVEL_MAP_ENGINE.getAmapCoordinate(group.city);
    if(signature!==lastSignature){
-    layer.clearLayers();
-    for(const group of groups){
-     const [lng,lat]=group.city.coord;
-     const icon=window.L.divIcon({className:'curation-map-dot',iconSize:[18,18],iconAnchor:[9,9]});
-     const marker=window.L.marker([lat,lng],{icon,title:countLabel(group),alt:countLabel(group)}).addTo(layer);
-     marker.getElement()?.setAttribute('aria-label',countLabel(group));
-     marker.on('click',event=>showPreview(group,marker.getElement(),event.originalEvent?.type==='keypress'||event.originalEvent?.type==='keydown'));
-    }
+    const focusedKey=document.activeElement?.dataset.mapCityKey;
+    markers.forEach(({marker})=>marker.setMap(null));
+    markers=groups.map(group=>{
+     const label=countLabel(group);
+     const button=btn('',event=>showPreview(group,button,event.detail===0),'curation-map-dot');
+     button.dataset.mapCityKey=group.key;
+     button.setAttribute('aria-label',label);
+     const marker=new amap.Marker({position:position(group),content:button,title:label,anchor:'center'});
+     marker.setMap(map);
+     return {marker,button};
+    });
+    if(focusedKey)markers.find(({button})=>button.dataset.mapCityKey===focusedKey)?.button.focus({preventScroll:true});
     lastSignature=signature;
    }
    if(range!==fittedRange){
-    if(groups.length)map.fitBounds(groups.map(({city})=>[city.coord[1],city.coord[0]]),{padding:[26,26],maxZoom:8,animate:false});
-    else map.setView([27,110],3,{animate:false});
+    if(groups.length>1)map.setFitView(markers.map(({marker})=>marker),false,[28,28,38,28],8);
+    else map.setZoomAndCenter(groups.length?8:4,groups.length?position(groups[0]):[110,27]);
     fittedRange=range;
    }
   }
-  function watchTiles(){
+  function destroyMap(){
    clearTimeout(tileTimer);
-   tileTimer=setTimeout(()=>{tileMessage='底图加载超时，可使用下方城市列表。';notice();},10000);
+   map?.destroy();
+   map=null;markers=[];fittedRange=null;lastSignature=null;
+   delete canvas.dataset.mapProvider;
   }
   async function ensureMap(){
    if(loading||!ready||body.hidden||map)return;
-   loading=true;tileMessage='正在加载底图…';notice();
+   loading=true;tileMessage='正在加载高德地图…';notice();
    try{
-    const L=await loadLeaflet();
+    amap=await window.loadDiscoverAmap();
     if(body.hidden){tileMessage='';return;}
-    map=L.map(canvas,{scrollWheelZoom:false,attributionControl:true});
-    layer=L.layerGroup().addTo(map);
-    tiles=L.tileLayer(basemap,{
-     subdomains:'abcd',maxZoom:18,
-     attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+    map=new amap.Map(canvas,{
+     viewMode:'2D',mapStyle:'amap://styles/normal',center:[110,27],zoom:4,
+     scrollWheel:false,resizeEnable:true,showIndoorMap:false
     });
-    let unsuccessful=false;
-    tiles.on('loading',()=>{unsuccessful=false;watchTiles();});
-    tiles.on('tileerror',()=>{unsuccessful=true;tileMessage='底图暂时无法完整加载，可使用下方城市列表。';notice();});
-    tiles.on('load',()=>{clearTimeout(tileTimer);if(!unsuccessful)tileMessage='';notice();});
+    const current=map;
+    tileTimer=setTimeout(()=>{
+     if(map!==current)return;
+     tileMessage='高德底图加载超时，可使用下方城市列表。';notice();
+    },12000);
+    map.on('complete',()=>{
+     if(map!==current)return;
+     clearTimeout(tileTimer);
+     canvas.dataset.mapProvider='amap';
+     tileMessage='';notice();
+    });
+    if(amap.ToolBar)map.addControl(new amap.ToolBar({position:'LT'}));
     drawMarkers();
-    watchTiles();tiles.addTo(map);
    }catch{
-    map?.remove();map=null;fittedRange=null;lastSignature=null;
-    tileMessage='地图暂时无法加载，可使用下方城市列表。';
+    destroyMap();
+    tileMessage='高德地图暂时无法加载，可使用下方城市列表。';
    }finally{loading=false;notice();}
   }
   function syncVisibility(){
@@ -118,14 +100,14 @@
    toggle.textContent=expanded?'收起地图':entries.length?`查看地图 · ${entries.length} 座`:'查看地图';
    toggle.setAttribute('aria-expanded',String(!body.hidden));
    if(body.hidden)return;
-   if(map)requestAnimationFrame(()=>{if(!body.hidden){map.invalidateSize({pan:false});drawMarkers();}});
+   if(map)requestAnimationFrame(()=>{if(!body.hidden){map.resize();drawMarkers();}});
    else if(!tileMessage)void ensureMap();
   }
   toggle.onclick=()=>{expanded=!expanded;syncVisibility();};
   retry.onclick=()=>{
    tileMessage='';
-   if(map){watchTiles();tiles.redraw();notice();}
-   else void ensureMap();
+   destroyMap();
+   void ensureMap();
   };
   narrow.addEventListener('change',syncVisibility);
   preview.addEventListener('keydown',event=>{if(event.key==='Escape'){event.stopPropagation();closePreview(true);}});

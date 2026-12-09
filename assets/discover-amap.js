@@ -23,10 +23,20 @@
     window._AMapSecurityConfig = { serviceHost: config.serviceHost.replace(/\/$/, "") };
     pending = new Promise((resolve, reject) => {
       const script = document.createElement("script");
-      const timer = setTimeout(() => reject(new Error("互动地图加载超时，请使用外部地图链接。")), 15000);
+      function fail(message) {
+        clearTimeout(timer);
+        script.remove();
+        reject(new Error(message));
+      }
+      const timer = setTimeout(() => fail("高德地图加载超时。"), 15000);
       script.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(config.jsApiKey)}&plugin=AMap.ToolBar,AMap.Scale`;
-      script.onload = () => { clearTimeout(timer); window.AMap?.Map ? resolve(window.AMap) : reject(new Error("地图初始化失败。")); };
-      script.onerror = () => { clearTimeout(timer); reject(new Error("地图服务暂不可用。")); };
+      script.referrerPolicy = "strict-origin-when-cross-origin";
+      script.onload = () => {
+        if (!window.AMap?.Map) { fail("高德地图初始化失败。"); return; }
+        clearTimeout(timer);
+        resolve(window.AMap);
+      };
+      script.onerror = () => fail("高德地图服务暂不可用。");
       document.head.append(script);
     }).catch(error => { pending = null; throw error; });
     return pending;

@@ -9,11 +9,11 @@ const sdk=`(()=>{
  const call=async(kind,args)=>{const role=options?.auth?.persistSession===false?'anon':window.__journalRole||'anon';const r=await fetch('/test-api',{method:'POST',headers:{'content-type':'application/json','x-test-role':role},body:JSON.stringify({kind,...args})});return r.json();};
  return {auth:{getSession:async()=>({data:{session:window.__journalRole&&window.__journalRole!=='anon'?{user:{id:window.__journalRole,email:'test@example.invalid'}}:null},error:null}),onAuthStateChange:()=>{},signInWithOtp:async()=>({error:null})},
  rpc:(name,args={})=>call('rpc',{name,args}),
- from:table=>{let filters=[],columns='*',order;const q={select(c){columns=c;return q;},eq(k,v){filters.push({k,v});return q;},in(k,v){filters.push({k,v,in:true});return q;},order(k){order=k;return q;},maybeSingle(){return call('select',{table,columns,filters,order,single:true});},then(a,b){return call('select',{table,columns,filters,order}).then(a,b);}};return q;},
- storage:{from:bucket=>({upload:async(name,blob)=>call('upload',{bucket,name,body:base64(new Uint8Array(await blob.arrayBuffer()))}),download:async(name)=>{const r=await call('download',{bucket,name});return r.error?r:{data:new Blob([Uint8Array.from(atob(r.data),c=>c.charCodeAt(0))],{type:'image/webp'}),error:null};}})}
+ from:table=>{let filters=[],columns='*',order,action='select';const q={upsert(row){return call('saveThemeCover',{table,row});},delete(){action='deleteThemeCover';return q;},select(c){columns=c;return q;},eq(k,v){filters.push({k,v});return q;},in(k,v){filters.push({k,v,in:true});return q;},order(k){order=k;return q;},maybeSingle(){return call('select',{table,columns,filters,order,single:true});},then(a,b){return call(action,{table,columns,filters,order}).then(a,b);}};return q;},
+ storage:{from:bucket=>({getPublicUrl:name=>({data:{publicUrl:'/test-theme-covers/'+name}}),remove:names=>call('removeThemeCoverObjects',{bucket,names}),upload:async(name,blob)=>call('upload',{bucket,name,body:base64(new Uint8Array(await blob.arrayBuffer()))}),download:async(name)=>{const r=await call('download',{bucket,name});return r.error?r:{data:new Blob([Uint8Array.from(atob(r.data),c=>c.charCodeAt(0))],{type:'image/webp'}),error:null};}})}
  };}};})();`;
 (async()=>{
- const db=new PGlite(),blobs=new Map();let serial=Promise.resolve(),failNext=false,offline=false,failDownloads=false,mediaGatewayRequests=0,failAfterReference=false,rejectNextDraft=false,failReferenceURL=null,referenceFailures=0,failCities=false,failPin=false,losePinResponse=false,pinCalls=[],browser;
+ const db=new PGlite(),blobs=new Map();let serial=Promise.resolve(),failNext=false,offline=false,failDownloads=false,mediaGatewayRequests=0,failAfterReference=false,rejectNextDraft=false,failReferenceURL=null,referenceFailures=0,failCities=false,failCovers=false,failPin=false,losePinResponse=false,pinCalls=[],browser;
  await fs.mkdir(out,{recursive:true});
  await db.exec(`create role anon;create role authenticated;create schema auth;create table auth.users(id uuid primary key);
  create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;grant usage on schema auth to anon,authenticated;
@@ -24,7 +24,14 @@ const sdk=`(()=>{
  await db.exec(await fs.readFile(path.join(root,'supabase/place_journals.sql'),'utf8'));
  await db.exec(await fs.readFile(path.join(root,'supabase/journal_pinning.sql'),'utf8'));
  await db.exec(await fs.readFile(path.join(root,'supabase/migrations/20261204000000_journal_themes.sql'),'utf8'));
+ await db.exec(await fs.readFile(path.join(root,'supabase/migrations/20261209000000_journal_theme_covers.sql'),'utf8'));
  const server=http.createServer(async(req,res)=>{
+  if(req.url.startsWith('/test-theme-covers/')){
+   const body=blobs.get(req.url.slice('/test-theme-covers/'.length));
+   if(body)res.writeHead(200,{'content-type':'image/webp'}).end(Buffer.from(body,'base64'));
+   else res.writeHead(404).end();
+   return;
+  }
   if(req.url==='/test-api'){
    const chunks=[];for await(const c of req)chunks.push(c);const data=JSON.parse(Buffer.concat(chunks)),who=req.headers['x-test-role'];
    const task=serial.then(async()=>{try{
@@ -43,6 +50,19 @@ const sdk=`(()=>{
     }else if(data.kind==='select'){
      if(data.table==='travel_cities'&&failCities)throw new Error('模拟城市目录不可用');
      assert(/^(journal_|travel_|city_photos)/.test(data.table));assert(/^[a-z_,*]+$/.test(data.columns));const values=[],conditions=(data.filters||[]).map(f=>{assert(/^[a-z_]+$/.test(f.k));values.push(f.v);return `${f.k} ${f.in?'= any':'='}($${values.length})`;});const sql=`select ${data.columns} from ${data.table}${conditions.length?' where '+conditions.join(' and '):''}${data.order?' order by '+data.order:''}`;const rows=(await db.query(sql,values)).rows;result=data.single?rows[0]||null:rows;
+    }else if(data.kind==='saveThemeCover'){
+     assert.equal(data.table,'journal_theme_covers');
+     if(failCovers)throw new Error('模拟主题图保存失败');
+     const {theme_id,album_url,object_path}=data.row;
+     result=(await db.query('insert into journal_theme_covers values($1,$2,$3) on conflict(theme_id) do update set album_url=excluded.album_url,object_path=excluded.object_path returning *',[theme_id,album_url,object_path])).rows;
+    }else if(data.kind==='deleteThemeCover'){
+     assert.equal(data.table,'journal_theme_covers');
+     result=(await db.query('delete from journal_theme_covers where theme_id=$1 returning theme_id',[data.filters[0].v])).rows;
+    }else if(data.kind==='removeThemeCoverObjects'){
+     assert.equal(data.bucket,'journal-theme-covers');
+     const {rows}=await db.query('delete from storage.objects where bucket_id=$1 and name=any($2::text[]) returning name',[data.bucket,data.names]);
+     for(const {name} of rows)blobs.delete(name);
+     result=rows;
     }else if(data.kind==='upload'){
      if(failNext&&data.name.endsWith('/image.webp')){failNext=false;throw new Error('模拟单张上传失败');}
      await db.query('insert into storage.objects(bucket_id,name) values($1,$2)',[data.bucket,data.name]);blobs.set(data.name,data.body);result={path:data.name};
@@ -60,9 +80,31 @@ const sdk=`(()=>{
   mediaGatewayRequests++;await route.fulfill({status:404,body:'Legacy gateway unavailable'});return;
  });}
 
+ const mapSDK=`(()=>{
+  class Map {
+   constructor(host){this.host=host;window.__journalTestMap=this;}
+   on(name,handler){if(name==='complete')setTimeout(handler,0);}
+   resize(){} addControl(){} destroy(){this.host.replaceChildren();}
+   setFitView(markers){this.fitted=markers.map(marker=>marker.options.position);}
+   setZoomAndCenter(zoom,center){this.center=center;this.zoom=zoom;}
+  }
+  class Marker {
+   constructor(options){this.options=options;}
+   setMap(map){
+    if(map)map.host.append(this.options.content);
+    else this.options.content.remove();
+   }
+  }
+  window.AMap={Map,Marker,ToolBar:class{}};
+ })();`;
+ let amapUnavailable=false;
+ async function mockAmap(context){
+  await context.route('https://webapi.amap.com/maps?*',route=>amapUnavailable
+   ?route.abort():route.fulfill({contentType:'text/javascript',body:mapSDK}));
+ }
  try{
   browser=await chromium.launch({headless:true,...process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{}});
-  const context=await browser.newContext({viewport:{width:1440,height:1000}});await context.route('**/assets/vendor/supabase-js/2.57.4/supabase.js',r=>r.fulfill({contentType:'text/javascript',body:sdk}));await context.addInitScript(()=>window.__journalRole='owner');await mockMedia(context,'owner');
+  const context=await browser.newContext({viewport:{width:1440,height:1000}});await context.route('**/assets/vendor/supabase-js/2.57.4/supabase.js',r=>r.fulfill({contentType:'text/javascript',body:sdk}));await context.addInitScript(()=>window.__journalRole='owner');await mockMedia(context,'owner');await mockAmap(context);
   const page=await context.newPage(),errors=[];let unloadWarnings=0;
   async function capture(name){await page.evaluate(()=>{document.activeElement.blur();window.scrollTo({top:0,behavior:'instant'});});await page.waitForTimeout(200);await page.screenshot({path:path.join(out,name),fullPage:true});}
 page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{if(d.type()==='beforeunload')unloadWarnings++;void d.accept();});
@@ -167,6 +209,39 @@ page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{if(d.type()=
   await page.locator('.journal-card h3 a').click();await page.locator('#journal-back').click();await page.locator('.journal-card').first().waitFor();assert.equal(await page.locator('[name=city]').inputValue(),'宣城');
   // Exploration and the distribution map use the exact city and country together.
   await serial;await db.exec('reset role');await db.query("update journal_places set country='中国' where id=$1",[stablePlace]);
+  await page.goto(`${base}/journals.html`);
+  const map=page.locator('#journal-result-map'),marker=map.getByRole('button',{name:'宣城 · 1 篇手记'});
+  await marker.waitFor();
+  await page.locator('#journal-result-map[data-map-provider=amap]').waitFor();
+  const coord=await page.evaluate(()=>window.__journalTestMap.center);
+  const expectedCoord=await page.evaluate(async()=>{
+   const city=(await JOURNAL_SERVICE.visitedCities()).find(city=>city.name==='宣城');
+   const position=TRAVEL_MAP_ENGINE.getAmapCoordinate(city);
+   return position[0]!==city.coord[0]?position:null;
+  });
+  assert.deepEqual(coord,expectedCoord);
+  await marker.focus();await page.keyboard.press('Enter');
+  const viewCity=page.getByRole('button',{name:'只看宣城'});
+  await viewCity.waitFor();await page.keyboard.press('Escape');assert(await viewCity.isHidden());
+  await marker.click();await viewCity.click();assert.equal(await page.locator('[name=city]').inputValue(),'宣城');
+  await page.locator('[name=q]').fill('搜索无结果');
+  await page.getByText('当前条件下无匹配城市。').waitFor();assert.equal(await map.locator('.curation-map-dot').count(),0);
+  amapUnavailable=true;
+  await page.setViewportSize({width:390,height:844});
+  let mobileMapRequests=0;
+  page.on('request',request=>{if(request.url().startsWith('https://webapi.amap.com/maps?'))mobileMapRequests++;});
+  await page.goto(`${base}/journals.html`);await page.locator('.journal-card').first().waitFor();
+  const toggleMap=page.locator('#journal-map-toggle');
+  assert.equal(await toggleMap.getAttribute('aria-expanded'),'false');
+  assert.equal(mobileMapRequests,0);
+  await toggleMap.click();await page.getByText('高德地图暂时无法加载',{exact:false}).waitFor();
+  await page.locator('#journal-map-places summary').click();
+  assert(await page.locator('#journal-map-cities').getByRole('button',{name:'宣城 · 1 篇手记'}).isVisible());
+  amapUnavailable=false;
+  await page.locator('#journal-map-retry').click();
+  await page.locator('#journal-result-map[data-map-provider=amap]').waitFor();await marker.waitFor();
+  assert.equal(mobileMapRequests,2);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.setViewportSize({width:1440,height:1000});
   await page.goto(`${base}/index.html`,{waitUntil:'commit'});
   await page.locator('.home-theme-explore').click();
   await page.waitForURL(`${base}/journal-themes.html`);
@@ -195,8 +270,72 @@ page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{if(d.type()=
   assert(await page.locator('.theme-unlinked .theme-record').isVisible());
   await page.goto(`${base}/journals.html`);await page.locator('.journal-card').first().waitFor();await capture('01-public-list-desktop.png');await page.locator('.journal-card h3 a').first().click();await page.locator('#journal-article h1').waitFor();
   await page.locator('#journal-article .journal-cover button').click();await page.keyboard.press('Escape');await page.waitForFunction(()=>document.activeElement===document.querySelector('#journal-article .journal-cover button'));await page.locator('#journal-edit-link').click();await page.locator('#journal-editor-form').waitFor({state:'visible'});await page.locator('[name=body]').fill('私有修订文字，不应提前泄露');assert.equal(await page.locator('[name=secondary_theme]').inputValue(),'river');await page.locator('[name=secondary_theme]').selectOption('');await page.locator('[name=visibility]').selectOption('private');await page.locator('#save-journal').click();await page.locator('#journal-status').filter({hasText:'草稿已保存'}).waitFor();
-  const publicContext=await browser.newContext();await publicContext.route('**/assets/vendor/supabase-js/2.57.4/supabase.js',r=>r.fulfill({contentType:'text/javascript',body:sdk}));await mockMedia(publicContext,'anon');const visitor=await publicContext.newPage();
+  const publicContext=await browser.newContext();await publicContext.route('**/assets/vendor/supabase-js/2.57.4/supabase.js',r=>r.fulfill({contentType:'text/javascript',body:sdk}));await mockMedia(publicContext,'anon');await mockAmap(publicContext);const visitor=await publicContext.newPage();
   await publicContext.route(url=>/\/photos\/(?!previews\/).*\.jpe?g$/i.test(url.pathname),route=>route.fulfill({status:404}));
+  await page.goto(`${base}/journals.html`);
+  const openCovers=page.getByRole('button',{name:'设置主题图'}),coverDialog=page.getByRole('dialog',{name:'设置主题图'});
+  const saveCover=coverDialog.getByRole('button',{name:'保存为公开主题图'});
+  const mountainCover=p=>p.locator('.curation-theme-card[data-theme=mountain] img');
+  await mountainCover(page).waitFor();
+  const automaticCover=await mountainCover(page).getAttribute('src');
+  await openCovers.click();await coverDialog.getByLabel('主题',{exact:true}).selectOption('mountain');
+  await coverDialog.getByText('从公开城市相册选图',{exact:true}).click();
+  await coverDialog.getByLabel('查找相册照片').fill('京都');
+  const choice=coverDialog.getByRole('button',{name:'选择京都的第 1 张照片'});
+  await choice.waitFor();
+  const albumURL=await choice.evaluate(button=>button.dataset.albumURL);
+  await choice.click();
+  assert.equal(await choice.getAttribute('aria-pressed'),'true');
+  await coverDialog.locator('.journal-theme-cover-preview img').evaluate(img=>img.decode());
+  await page.setViewportSize({width:390,height:844});
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  const savePosition=await saveCover.boundingBox();
+  assert(savePosition?.y>=0&&savePosition.y+savePosition.height<=844,'the save action stays within the mobile viewport');
+  await coverDialog.screenshot({path:path.join(out,'theme-cover-mobile.png')});
+  await page.setViewportSize({width:1440,height:1000});
+  assert.equal((await page.evaluate(()=>JOURNAL_SERVICE.themeCovers())).length,0);
+  await saveCover.click();await coverDialog.getByText('山野的主题图已保存。').waitFor();
+  assert.equal((await page.evaluate(()=>JOURNAL_SERVICE.themeCovers()))[0].album_url,albumURL);
+  await visitor.goto(`${base}/journals.html`);
+  const publicCover=await visitor.evaluate(url=>window.TRAVEL_PHOTOS.loadImage(url,'grid'),albumURL);
+  assert(publicCover);
+  await visitor.waitForFunction(url=>document.querySelector('.curation-theme-card[data-theme=mountain] img')?.getAttribute('src')===url,publicCover);
+  assert(await visitor.getByRole('button',{name:'设置主题图'}).isHidden());
+  const unauthorized=await visitor.evaluate(async albumUrl=>{
+   const api=supabase.createClient();
+   const insert=await api.from('journal_theme_covers').upsert({theme_id:'sea',album_url:albumUrl,object_path:null});
+   window.__journalRole='other';
+   const update=await api.from('journal_theme_covers').upsert({theme_id:'mountain',album_url:albumUrl,object_path:null});
+   const remove=await api.from('journal_theme_covers').delete().eq('theme_id','mountain');
+   const upload=await api.storage.from('journal-theme-covers').upload('mountain/11111111-1111-4111-8111-111111111111.webp',new Blob());
+   window.__journalRole='anon';
+   return [insert.error?.code,update.error?.code,remove.data.length,upload.error?.code];
+  },albumURL);
+  assert.deepEqual(unauthorized,['42501','42501',0,'42501']);
+  const uploadCover=coverDialog.getByLabel('上传照片');
+  const validCover={name:'theme.png',mimeType:'image/png',buffer:png};
+  await uploadCover.setInputFiles(validCover);
+  await coverDialog.locator('.journal-theme-cover-preview img').evaluate(img=>img.decode());
+  failCovers=true;await saveCover.click();await coverDialog.getByText('模拟主题图保存失败').waitFor();
+  assert.equal((await page.evaluate(()=>JOURNAL_SERVICE.themeCovers()))[0].album_url,albumURL);
+  assert(![...blobs.keys()].some(name=>name.startsWith('mountain/')));
+  failCovers=false;await saveCover.click();await coverDialog.getByText('山野的主题图已保存。').waitFor();
+  const uploaded=(await page.evaluate(()=>JOURNAL_SERVICE.themeCovers()))[0];
+  assert.equal(uploaded.album_url,null);assert.match(uploaded.object_path,/^mountain\/[0-9a-f-]{36}\.webp$/);
+  const protectedFile=await page.evaluate(async name=>(await supabase.createClient().storage.from('journal-theme-covers').remove([name])).data,uploaded.object_path);
+  assert.deepEqual(protectedFile,[],'a currently displayed upload cannot be deleted');
+  await visitor.reload();
+  await visitor.waitForFunction(url=>document.querySelector('.curation-theme-card[data-theme=mountain] img')?.getAttribute('src')===url,'/test-theme-covers/'+uploaded.object_path);
+  await mountainCover(visitor).evaluate(img=>img.decode());
+  await Promise.all([
+   page.waitForResponse(response=>response.url().endsWith('/test-api')&&response.request().postDataJSON().kind==='removeThemeCoverObjects'),
+   coverDialog.getByRole('button',{name:'恢复自动选图'}).click()
+  ]);
+  await coverDialog.getByText('山野已恢复自动选图。').waitFor();
+  assert.equal(blobs.has(uploaded.object_path),false);
+  await visitor.reload();await mountainCover(visitor).waitFor();
+  assert.equal(await mountainCover(visitor).getAttribute('src'),automaticCover);
+  await page.keyboard.press('Escape');
   await visitor.goto(`${base}/journal.html?id=${id}`);await visitor.locator('#journal-article h1').waitFor();assert(!await visitor.locator('#journal-article').innerText().then(s=>s.includes('私有修订')));assert(await visitor.locator('#journal-edit-link').isHidden());assert(await visitor.getByRole('link',{name:'副主题：川流'}).isVisible());
   await visitor.getByRole('button',{name:'打开照片查看器'}).click();
   const albumLarge=visitor.locator('.journal-viewer img');
@@ -205,6 +344,7 @@ page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{if(d.type()=
   await visitor.keyboard.press('Escape');
   await serial;await db.exec('reset role');const privateMedia=(await db.query("select * from journal_media where entry_id=$1 and source='private' and ready limit 1",[id])).rows[0];
   assert(await visitor.evaluate(async m=>{const img=new Image();img.src=await JOURNAL_SERVICE.mediaURL(m,true);await img.decode();return img.naturalWidth>0;},privateMedia),'published private-storage images remain readable under anonymous RLS');
+  await page.goto(`${base}/journal-edit.html?id=${id}`);await page.locator('#withdraw-journal').waitFor();
   // Publish update then withdraw. Previously authorized object paths lose read access.
   assert(await page.locator('#withdraw-journal').isVisible());await page.locator('[name=visibility]').selectOption('public');await page.locator('#publish-journal').click();await page.locator('dialog').getByRole('button',{name:'更新发布',exact:true}).click();await page.waitForURL('**/journal.html?id=*');await page.locator('#journal-edit-link').click();await page.locator('#journal-editor-form').waitFor({state:'visible'});await page.locator('#withdraw-journal').click();await page.getByText('已撤下公开',{exact:false}).waitFor();
   const ownerPublic=await context.newPage();await ownerPublic.goto(`${base}/journal.html?id=${id}&context=public&return=%2Ftravel-map%2Fjournals.html%3Fupdates%3D1`);await ownerPublic.getByText('这篇手记暂时不可用。',{exact:true}).waitFor();assert((await ownerPublic.locator('#journal-back').getAttribute('href')).includes('updates=1'));await ownerPublic.goto(`${base}/journal.html?id=${id}`);await ownerPublic.locator('#journal-article h1').waitFor();await ownerPublic.close();
