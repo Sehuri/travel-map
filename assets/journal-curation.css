@@ -124,7 +124,17 @@
   grid-template-columns: repeat(3,minmax(0,1fr)); gap: 30px 18px;
 }
 .journal-list-page:not(.journal-management) .journal-card h3 { font-size: clamp(19px,1.5vw,23px); overflow-wrap: anywhere; }
-.journal-list-page:not(.journal-management) .journal-card-media .journal-cover { aspect-ratio: 16/7.1; }
+/* Keep the default frame for placeholders and let loaded covers size the card. */
+.journal-list-page:not(.journal-management) .journal-card-media .journal-cover:has(> img) {
+  aspect-ratio: auto;
+}
+.journal-list-page:not(.journal-management) .journal-card-media .journal-cover > img {
+  height: auto;
+  object-fit: contain;
+}
+.journal-list-page:not(.journal-management) .journal-card-media .journal-cover > img:not([width][height]) {
+  aspect-ratio: auto 16/10;
+}
 .journal-list-page:not(.journal-management) .journal-card-place {
   display: flex; align-items: baseline; gap: 5px; font-size: 14px; overflow-wrap: anywhere;
 }
@@ -159,7 +169,6 @@
   .journal-list-page:not(.journal-management) .curation-advanced { grid-template-columns: minmax(0,1fr); }
   .journal-list-page:not(.journal-management) .journal-list-meta { margin-top: 16px; padding-top: 12px; }
   .journal-list-page:not(.journal-management) .journal-grid { grid-template-columns: 1fr; }
-  .journal-list-page:not(.journal-management) .journal-card-media .journal-cover { aspect-ratio: 16/9; }
   .journal-list-page:not(.journal-management) .curation-active { flex-wrap: wrap; }
 }
 .curation-theme-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }

@@ -197,6 +197,10 @@ page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{if(d.type()=
   await page.locator('#journal-more-filters').click();
   await page.locator('[name=region]').selectOption({label:'本地验证地区'});assert.equal(await page.locator('[name=city]').inputValue(),'');await page.locator('[name=city]').selectOption('宣城');assert.equal(await page.locator('[name=region]').inputValue(),'');
   await page.locator('.journal-card h3 a').click();await page.locator('#journal-back').click();await page.locator('.journal-card').first().waitFor();assert.equal(await page.locator('[name=city]').inputValue(),'宣城');
+  const coverSamples=await Promise.all([[160,240],[160,120],[240,80]].map(async([width,height])=>{
+   const sample=await sharp({create:{width,height,channels:3,background:'#a3c5f0'}}).png().toBuffer();
+   return 'data:image/png;base64,'+sample.toString('base64');
+  }));
   // The journal list counts the same known cities as exploration without loading a map.
   await serial;await db.exec('reset role');await db.query("update journal_places set country='中国' where id=$1",[stablePlace]);
   await page.goto(`${base}/journals.html?city=宣城`);
@@ -224,6 +228,21 @@ page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{if(d.type()=
    assert.equal(await columns('#curation-theme-grid'),themeColumns);
    assert.equal(await columns('#journal-grid'),cardColumns);
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   const deviations=await page.locator('.journal-card .journal-cover').first().evaluate(async(frame,samples)=>{
+    const probe=frame.cloneNode(false);
+    frame.after(probe);
+    try{
+     const values=[];
+     for(const src of samples){
+      const img=new Image();
+      img.src=src;probe.replaceChildren(img);await img.decode();
+      const {width,height}=probe.getBoundingClientRect();
+      values.push(Math.abs(height-width*img.naturalHeight/img.naturalWidth));
+     }
+     return values;
+    }finally{probe.remove();}
+   },coverSamples);
+   assert(deviations.every(error=>error<1.1),`covers should keep portrait, landscape and panorama ratios at ${width}px`);
   }
   await page.setViewportSize({width:1440,height:1000});
   await page.goto(`${base}/index.html`,{waitUntil:'commit'});
