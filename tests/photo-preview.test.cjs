@@ -91,6 +91,24 @@ test('only completed new uploads on the configured bucket can derive preview URL
   }
 });
 
+test('shared photo collection includes journey-only images and counts a shared image once', () => {
+  const { api } = fixture();
+  const album = [{ imageUrl: './photos/a.jpg', cityName: '无锡', caption: '相册原说明' }];
+  const journeys = [
+    { stops: [{ cityName: '无锡' }], photos: [
+      { imageUrl: './photos/a.jpg', caption: '旅程说明' },
+      { imageUrl: './photos/b.jpg', caption: '旅程独有照片' }
+    ] },
+    { photos: [{ imageUrl: './photos/b.jpg' }, { imageUrl: './photos/c.jpg', cityName: '上海' }] }
+  ];
+  const photos = api.collectTravelPhotos(album, journeys);
+  assert.deepEqual(Array.from(photos, photo => [photo.imageUrl, photo.cityName, photo.order, photo.caption]), [
+    ['./photos/a.jpg', '无锡', 1, '相册原说明'],
+    ['./photos/b.jpg', '无锡', 2, '旅程独有照片'],
+    ['./photos/c.jpg', '上海', 1, '']
+  ]);
+});
+
 test('generated manifest includes built-in photos, valid local variants and actual dimensions', () => {
   const window = {};
   for (const file of ['assets/photos.js', 'assets/photo-previews.js']) vm.runInNewContext(fs.readFileSync(path.join(root, file), 'utf8'), { window });

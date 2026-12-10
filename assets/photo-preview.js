@@ -213,5 +213,23 @@
     return result;
   }
 
-  return { widths, variants, urlFor, setImage, clearImage, loadImage, createPreviews, uploadOriginal, mergeCityPhotoManifest };
+  function collectTravelPhotos(album, journeys) {
+    const byUrl = new Map();
+    const orderByCity = new Map();
+    function add(photo, cityName) {
+      if (!photo.imageUrl || byUrl.has(photo.imageUrl)) return;
+      const order = (orderByCity.get(cityName) || 0) + 1;
+      orderByCity.set(cityName, order);
+      byUrl.set(photo.imageUrl, { ...photo, cityName, caption: photo.caption || "", order });
+    }
+    for (const photo of album) add(photo, photo.cityName);
+    for (const journey of journeys) {
+      for (const photo of journey.photos || []) {
+        add(photo, photo.cityName || journey.stops?.[0]?.cityName || "旅程影像");
+      }
+    }
+    return [...byUrl.values()];
+  }
+
+  return { widths, variants, urlFor, setImage, clearImage, loadImage, createPreviews, uploadOriginal, mergeCityPhotoManifest, collectTravelPhotos };
 });

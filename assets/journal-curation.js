@@ -48,14 +48,13 @@
   more.onclick=()=>setExpanded(panel.hidden);
   setExpanded(false);
   pinned.onclick=togglePinned;rating.onclick=sortRating;random.onclick=openRandom;continueButton.onclick=loadMore;
-  function applyTheme(id,focus=false){
-   if(id===selected&&!focus)return;
+  function applyTheme(id){
+   if(id===selected)return;
    buttons.get(selected)?.setAttribute('aria-pressed','false');
    selected=id;
    const button=buttons.get(id)||allThemes;
    allThemes.setAttribute('aria-pressed',String(!id));
    button.setAttribute('aria-pressed','true');
-   if(focus)requestAnimationFrame(()=>{if(selected===id)button.focus();});
   }
   function drawFilters(f){
    const sortLabel={rating:'评分最高',updated:'最近更新'}[f.sort];
@@ -97,7 +96,6 @@
   }
   return {
    drawFilters,
-   applyTheme,
    setRecords(records){representatives=C.representatives(records);refreshImages();},
    setCovers(settings){covers=settings;refreshImages();},
    drawResults({items,limit,ready}){

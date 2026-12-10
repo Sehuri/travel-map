@@ -5,20 +5,10 @@
     const root = document.querySelector("#photo-cinema");
     if (!root) return null;
 
-    const allPhotos = [...photoDetails];
     const photoImages = window.TRAVEL_PHOTOS;
-    const photoByUrl = new Map(allPhotos.map(photo => [photo.imageUrl, photo]));
-    (journeys || []).forEach(journey => (journey.photos || []).forEach(photo => {
-      if (!photo.imageUrl || photoByUrl.has(photo.imageUrl)) return;
-      const entry = {
-        ...photo,
-        cityName: photo.cityName || journey.stops?.[0]?.cityName || "旅程影像",
-        caption: photo.caption || ""
-      };
-      allPhotos.push(entry);
-      photoByUrl.set(entry.imageUrl, entry);
-    }));
-    if (!allPhotos.length) return null;
+    const number = new Intl.NumberFormat("zh-CN");
+    const photoByUrl = new Map(photoDetails.map(photo => [photo.imageUrl, photo]));
+    if (!photoDetails.length) return null;
     root.hidden = false;
 
     const slides = [...root.querySelectorAll(".cinema-slide")];
@@ -38,7 +28,7 @@
       dates.set(visit.name, values);
     });
     const formatDate = value => String(value || "").replace(/^(\d{4})-(\d{2})-(\d{2})$/, (_, year, month, day) => `${year}.${month}.${day}`);
-    const allEntries = allPhotos.map(photo => ({ photo, cityName: photo.cityName, date: (dates.get(photo.cityName) || [])[0] || "" }));
+    const allEntries = photoDetails.map(photo => ({ photo, cityName: photo.cityName, date: (dates.get(photo.cityName) || [])[0] || "" }));
     const cityGroups = new Map();
     allEntries.forEach(entry => {
       const group = cityGroups.get(entry.cityName) || [];
@@ -71,8 +61,8 @@
       return { journey, entries };
     }).filter(group => group.entries.length);
 
-    journeyGroups.forEach(({ journey, entries }) => journeySelect.add(new Option(`${journey.title} · ${entries.length} 张`, journey.slug)));
-    cityGroups.forEach((entries, city) => citySelect.add(new Option(`${city} · ${entries.length} 张`, city)));
+    journeyGroups.forEach(({ journey, entries }) => journeySelect.add(new Option(`${journey.title} · ${number.format(entries.length)} 张`, journey.slug)));
+    cityGroups.forEach((entries, city) => citySelect.add(new Option(`${city} · ${number.format(entries.length)} 张`, city)));
     root.querySelector('[data-cinema-mode="journey"]').disabled = journeyGroups.length === 0;
 
     function shuffled(items, avoidFirst) {
@@ -142,7 +132,7 @@
       });
     }
     function updateDetails(entry) {
-      count.textContent = `${String(index + 1).padStart(2, "0")} / ${entries.length} 张 · ${mode === "all" ? "全部旅行照片" : mode === "journey" ? "旅程照片" : "城市照片"}`;
+      count.textContent = `${String(index + 1).padStart(2, "0")} / ${number.format(entries.length)} 张 · ${mode === "all" ? "全部旅行照片" : mode === "journey" ? "旅程照片" : "城市照片"}`;
       progress.max = entries.length;
       progress.value = index + 1;
       root.querySelector("#cinema-context").textContent = entry.journeyTitle || (mode === "city" ? "一座城市的片段" : "旅途中收藏的瞬间");

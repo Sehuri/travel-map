@@ -62,6 +62,8 @@
   let provinceDistrictLayers = new Map();
   let foreignCountryLayer;
   let chinaMapPromise;
+  let chinaMapTiles;
+  let cityLabelFrame;
   let amapLoadPromise;
   let activeMarker = null;
   let activeWishlistMarker = null;
@@ -165,7 +167,7 @@
   function initializePersonalStats() {
     const engine = window.TRAVEL_STATS_ENGINE;
     if (!engine?.buildTravelStats) return;
-    const stats = engine.buildTravelStats(visits, photoManifest);
+    const stats = engine.buildTravelStats(visits, photoManifest, { photoDetails });
     personalStats = stats;
     const number = new Intl.NumberFormat("zh-CN");
     const setText = (selector, value) => {
@@ -352,7 +354,7 @@
     setStatsDialogHeader(
       "PHOTO ARCHIVE",
       "全部旅行照片",
-      `${personalStats.photoCityCount} 座城市，共收藏 ${personalStats.photoCount} 张照片。点击照片可以放大查看。`
+      `共 ${personalStats.photoCount} 张公开照片，来自城市相册和旅程档案。点击照片可以放大查看。`
     );
     if (!photoDetails.length) {
       const empty = document.createElement("p");
@@ -970,6 +972,80 @@
     applyMapMode();
   }
 
+  function watchMapSize() {
+    const host = document.querySelector("#travel-map");
+    let frame;
+    function resize() {
+      if (frame !== undefined) return;
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        if (!host.clientWidth || !host.clientHeight) return;
+        chinaMap?.resize?.();
+        worldMap?.invalidateSize?.({ pan: false });
+        scheduleCityLabels();
+      });
+    }
+    if (typeof ResizeObserver === "function") new ResizeObserver(resize).observe(host);
+    else window.addEventListener("resize", resize);
+    window.addEventListener("pageshow", resize);
+  }
+
+  function chinaTileUrl(host) {
+    return `https://${host}.is.autonavi.com/appmaptile?x=[x]&y=[y]&z=[z]&lang=zh_cn&size=1&scl=1&style=7`;
+  }
+
+  function waitForChinaTiles(map, baseLayer) {
+    if (!map.on) return Promise.resolve(true);
+    return new Promise(resolve => {
+      const retry = window.setTimeout(() => baseLayer?.setTileUrl(chinaTileUrl("wprd03")), 5000);
+      const timer = window.setTimeout(() => finish(false), 12000);
+      const complete = () => finish(true);
+      function finish(loaded) {
+        window.clearTimeout(retry);
+        window.clearTimeout(timer);
+        map.off?.("complete", complete);
+        resolve(loaded);
+      }
+      map.on("complete", complete);
+    });
+  }
+
+  function scheduleCityLabels() {
+    if (cityLabelFrame !== undefined) return;
+    cityLabelFrame = requestAnimationFrame(() => {
+      cityLabelFrame = undefined;
+      if (!chinaMap || mapMode !== "journeys") return;
+      const root = document.querySelector("#china-map");
+      const viewport = root.getBoundingClientRect();
+      const intersect = (a, b) => a.left < b.right + 2 && a.right > b.left - 2 &&
+        a.top < b.bottom + 2 && a.bottom > b.top - 2;
+      const buttons = [...root.querySelectorAll(".amap-marker-button")];
+      const dots = buttons.map(button => button.firstElementChild.getBoundingClientRect())
+        .filter(rect => rect.width && intersect(rect, viewport));
+      const labels = buttons.filter(button => button.classList.contains("amap-japan-marker-button"));
+      const priority = button => button.dataset.city === activeCity?.name || button.matches(":focus");
+      labels.sort((a, b) => Number(priority(b)) - Number(priority(a)));
+      const occupied = [...dots];
+      for (const button of labels) {
+        const anchor = button.getBoundingClientRect();
+        const label = button.querySelector(".amap-japan-marker-label");
+        const { offsetWidth: width, offsetHeight: height } = label;
+        const xs = [22, 6 - width], ys = [-height - 2, anchor.height + 2];
+        const positions = [[xs[0],ys[0]], [xs[1],ys[0]], [xs[0],ys[1]], [xs[1],ys[1]]];
+        const found = positions.find(([x,y]) => {
+          const left = anchor.left + x, top = anchor.top + y;
+          const rect = { left, top, right: left + width, bottom: top + height };
+          if (!intersect(anchor, viewport) || rect.left < viewport.left || rect.right > viewport.right ||
+              rect.top < viewport.top || rect.bottom > viewport.bottom || occupied.some(other => intersect(rect, other))) return false;
+          occupied.push(rect);
+          return true;
+        });
+        label.classList.toggle("is-colliding", !found);
+        if (found) label.style.inset = `${found[1]}px auto auto ${found[0]}px`;
+      }
+    });
+  }
+
   async function initializeMap() {
     const viewButtons = document.querySelectorAll(".map-switch-button");
     viewButtons.forEach((button) => {
@@ -978,12 +1054,16 @@
     const status = document.querySelector("#china-map-status");
     status.textContent = "正在载入高德旅行地图…";
     status.hidden = false;
+    watchMapSize();
     try {
       await initializeChinaMap();
       chinaMap.resize();
       applyMapMode();
+      if (!await chinaMapTiles) throw new Error("高德底图加载超时。");
       status.hidden = true;
     } catch (error) {
+      chinaMap?.destroy?.();
+      chinaMap = null;
       const message = error.message || "高德地图暂时无法载入。";
       status.textContent = `${message} 正在尝试载入备用地图。`;
       viewButtons.forEach((button) => {
@@ -1060,13 +1140,22 @@
     if (chinaMap) return chinaMap;
     if (chinaMapPromise) return chinaMapPromise;
     chinaMapPromise = loadAmap().then(async (AMap) => {
+      // Use the raster street basemap so the footprint view does not depend on vector tile hosts.
+      const baseLayer = AMap.TileLayer && new AMap.TileLayer({
+        tileUrl: chinaTileUrl("webst02"),
+        zIndex: 2
+      });
       chinaMap = new AMap.Map("china-map", {
+        ...(baseLayer ? { layers: [baseLayer] } : {}),
         viewMode: "2D",
         mapStyle: "amap://styles/normal",
         zoom: 4,
         center: [105, 35],
         resizeEnable: true
       });
+      chinaMapTiles = waitForChinaTiles(chinaMap, baseLayer);
+      for (const event of ["complete", "mapmove", "zoomchange", "resize"]) chinaMap.on?.(event, scheduleCityLabels);
+      document.querySelector("#china-map").addEventListener("focusin", scheduleCityLabels);
       chinaMap.addControl(new AMap.ToolBar({ position: "LT" }));
       const mapEngine = window.TRAVEL_MAP_ENGINE || {};
       const normalizeDistrictName = mapEngine.normalizeChinaDistrictName || ((name) => String(name || "").replace(/市$/u, ""));
@@ -1311,6 +1400,7 @@
     const dot = element?.matches?.(".travel-marker") ? element : element?.querySelector?.(".travel-marker");
     dot?.classList.add("active");
     refreshChinaDistrictStyles();
+    scheduleCityLabels();
   }
 
   function setActiveWishlistMarker(marker) {
@@ -1377,6 +1467,7 @@
       const selected = chinaMarkers.find((entry) => entry.visit.name === activeCity.name);
       if (selected) setActiveMarker(selected.marker);
     }
+    scheduleCityLabels();
   }
 
   function setMapMode(mode) {
@@ -2187,6 +2278,30 @@
     if (updateUrl) updateCityUrl(selected);
   }
 
+  function highlightSection(id) {
+    document.body.dataset.currentSection = id;
+    document.querySelector(".mobile-brand-title").textContent = id === "map-section" ? "我的旅行地图" : "SEHURI · 旅行足迹";
+    document.querySelectorAll("[data-section-link]").forEach(link => {
+      if (link.dataset.sectionLink === id) link.setAttribute("aria-current", "location");
+      else link.removeAttribute("aria-current");
+    });
+  }
+
+  const legacySections = new Map([["map", "map-section"], ["journeys", "journey-archive"]]);
+  function alignSharedSection(initial) {
+    const fragment = location.hash.slice(1);
+    const alias = legacySections.get(fragment);
+    const id = alias || fragment;
+    if (!["map-section", "journey-archive"].includes(id) || (!initial && !alias)) return;
+    if (alias) history.replaceState(history.state, "", `#${id}`);
+    if (mapMode === "wishlist" && alias) window.activateTravelHomeTab?.("journeys", { scrollTarget: `#${id}` });
+    requestAnimationFrame(() => {
+      if (location.hash !== `#${id}`) return;
+      document.getElementById(id).scrollIntoView({ block: "start", behavior: "instant" });
+      if (mapMode === "journeys") highlightSection(id);
+    });
+  }
+
   function initializeEditorialUI() {
     document.querySelector("#content-retry").addEventListener("click", () => window.location.reload());
     const menu = document.querySelector("#site-menu");
@@ -2260,20 +2375,21 @@
       }
     });
     const sectionLinks = [...document.querySelectorAll("[data-section-link]")];
-    const sections = [...new Set(sectionLinks.map(link => link.dataset.sectionLink))].map(id => document.getElementById(id)).filter(Boolean);
+    const sections = [...new Set(sectionLinks.map(link => link.dataset.sectionLink))]
+      .map(id => document.getElementById(id)).filter(Boolean);
+    const visibleSections = new Set();
     const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) visibleSections.add(entry.target);
+        else visibleSections.delete(entry.target);
+      }
       if (mapMode === "wishlist" || document.body.dataset.contentView === "hundred") return;
-      const visible = entries.filter(entry => entry.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
-      if (!visible) return;
-      const id = visible.target.id;
-      document.body.dataset.currentSection = id;
-      document.querySelector(".mobile-brand-title").textContent = id === "map-section" ? "我的旅行地图" : "SEHURI · 旅行足迹";
-      sectionLinks.forEach(link => {
-        if (link.dataset.sectionLink === id) link.setAttribute("aria-current", "location");
-        else link.removeAttribute("aria-current");
-      });
+      const active = [...visibleSections].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
+      if (active) highlightSection(active.id);
     }, { rootMargin: "-64px 0px -55% 0px", threshold: 0 });
     sections.forEach(section => observer.observe(section));
+
+    alignSharedSection(true);
     const status = document.querySelector("#content-status");
     if (status) status.textContent = window.TRAVEL_CONTENT?.getState?.().connected ? "已同步旅行记录" : "当前显示已保存记录";
   }
@@ -2328,11 +2444,12 @@
     visits = content.visits;
     wishlist = content.wishlist;
     photoManifest = content.photoManifest;
-    photoDetails = content.photoDetails || Object.entries(photoManifest).flatMap(([cityName, photos]) =>
+    journeys = content.journeys || [];
+    const cityPhotos = content.photoDetails || Object.entries(photoManifest).flatMap(([cityName, photos]) =>
       photos.map((imageUrl, index) => ({ cityName, imageUrl, caption: "", order: index + 1 }))
     );
+    photoDetails = photoImages.collectTravelPhotos(cityPhotos, journeys);
     guideDocuments = content.guideDocuments || [];
-    journeys = content.journeys || [];
     initializeStats();
     initializePersonalStats();
     initializeStatsDetails();
@@ -2354,5 +2471,7 @@
   }
 
   initializeHomeStartLinks();
+  alignSharedSection(true);
+  window.addEventListener("hashchange", () => alignSharedSection(false));
   initialize();
 })();

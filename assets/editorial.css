@@ -87,6 +87,7 @@
 .editorial-home .amap-marker-button .travel-marker.active,.editorial-home .world-map-marker.active .travel-marker{border-color:#fff;background:#1741aa;box-shadow:0 0 0 5px #3268e840}
 .editorial-home .amap-japan-marker-label{color:var(--ink);background:#fff;border-color:#cfd9e7;box-shadow:0 2px 8px #23324420;left:21px;top:-14px}
 .editorial-home .amap-japan-marker-button:has(.travel-marker.active) .amap-japan-marker-label{color:#2455c6;background:#edf3ff;border-color:var(--accent)}
+.editorial-home .amap-japan-marker-label.is-colliding{visibility:hidden}
 .editorial-home .amap-japan-marker-button[data-city="大阪"] .amap-japan-marker-label,.editorial-home .amap-japan-marker-button[data-city="镰仓"] .amap-japan-marker-label{right:21px;bottom:-14px}
 .editorial-home .map-caption{min-height:40px;padding:8px 16px;gap:12px;font-size:12px;color:var(--muted);background:#fff;border-top:1px solid var(--line)}
 .editorial-home .map-caption p{flex:1;margin:0;font-size:12px}

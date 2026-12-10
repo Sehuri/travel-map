@@ -3,11 +3,13 @@
   --curation-line: #d2def0;
   --curation-muted: #53657b;
   --curation-soft: #eef4ff;
+  --journal-results-offset: 88px;
   --journal-gutter: clamp(18px,3.6vw,52px);
 }
 .journal-list-page .journal-filter-help p:empty,
 .journal-list-page #journal-status:empty,
 .journal-list-page .curation-active:not(:has(button:not([hidden]))) { display: none; }
+.journal-list-page #journal-list-title { scroll-margin-top: var(--journal-results-offset); }
 .journal-list-page #journal-count { font-variant-numeric: tabular-nums; }
 .journal-list-page .curation-icon-search { --icon: url('./vendor/heroicons/magnifying-glass.svg'); }
 .journal-list-page .curation-icon-star { --icon: url('./vendor/heroicons/star.svg'); }
@@ -151,6 +153,7 @@
   .journal-list-page:not(.journal-management) .journal-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
 @media (max-width: 767px) {
+  .journal-list-page { --journal-results-offset: 68px; }
   .journal-list-page:not(.journal-management) .site-header { height: 56px; }
   .journal-list-page .journal-intro-row { padding-block: 14px; column-gap: 12px; }
   .journal-list-page .journal-intro-actions { margin-inline-start: auto; }

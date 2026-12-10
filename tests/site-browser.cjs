@@ -100,6 +100,30 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
       };
     });
 
+    const contentSource = await fs.readFile(path.join(root, 'assets/content.js'), 'utf8');
+    await page.route('**/assets/content.js?*', route => route.fulfill({
+      contentType: 'text/javascript',
+      body: `${contentSource}\nwindow.TRAVEL_CONTENT.ready = new Promise(resolve => { window.__finishContent = resolve; });`
+    }));
+    await page.goto(`${base}/index.html?qa=site-browser#map`);
+    for (const [alias, id] of [['map', 'map-section'], ['journeys', 'journey-archive']]) {
+      if (alias === 'journeys') await page.evaluate(() => { location.hash = 'journeys'; });
+      await page.waitForFunction(id => {
+        const top = document.getElementById(id).getBoundingClientRect().top;
+        return location.hash === `#${id}` && document.body.dataset.currentSection === id
+          && top >= 0 && top < 140;
+      }, id);
+      assert.equal(new URL(page.url()).searchParams.get('qa'), 'site-browser');
+    }
+
+    assert.equal(await page.locator('#overview-photo-count').textContent(), '—');
+    await page.evaluate(() => window.__finishContent());
+    await page.waitForFunction(() => {
+      const top = document.querySelector('#journey-archive').getBoundingClientRect().top;
+      return document.querySelector('#overview-photo-count').textContent !== '—' && top >= 0 && top < 140;
+    });
+    await page.unroute('**/assets/content.js?*');
+
     await page.goto(`${base}/index.html?qa=site-browser`, { waitUntil: 'networkidle' });
     assert.equal(await page.locator('.cinema-slide img[src]').count(), 0, 'offscreen cinema does not preload a frame');
     assert.equal(await page.locator('#cinema-filmstrip img').count(), 0, 'offscreen filmstrip does not create image requests');

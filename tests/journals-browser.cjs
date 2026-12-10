@@ -208,10 +208,15 @@ page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{if(d.type()=
   const themes=page.locator('.curation-theme-card'),river=themes.filter({hasText:'川流'});
   const allThemes=page.getByRole('button',{name:'全部',exact:true});
   await page.locator('[name=q]').fill('本地验证地点');
+  await page.waitForFunction(()=>document.activeElement===document.querySelector('[name=q]'));
   await river.press('Enter');
   assert.equal(await river.getAttribute('aria-pressed'),'true');
   assert.equal(await allThemes.getAttribute('aria-pressed'),'false');
-  assert(await river.evaluate(button=>button.matches(':focus-visible')));
+  await page.waitForFunction(()=>{
+   const title=document.querySelector('#journal-list-title');
+   const top=title.getBoundingClientRect().top;
+   return document.activeElement===title&&top>=0&&top<innerHeight/2;
+  });
   await allThemes.press('Space');
   assert.equal(await allThemes.getAttribute('aria-pressed'),'true');
   assert.equal(new URL(page.url()).searchParams.get('theme'),null);

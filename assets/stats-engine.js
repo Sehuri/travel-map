@@ -176,7 +176,11 @@
       const month = match ? Number(match[1]) : 0;
       if (month >= 1 && month <= 12) monthCounts[month - 1] += 1;
     });
-    const photos = countPhotos(photoManifest);
+    const photos = options.photoDetails ? {
+      total: options.photoDetails.length,
+      cities: new Set(options.photoDetails.map(photo => photo.cityName)
+        .filter(city => city && city !== "旅程影像")).size
+    } : countPhotos(photoManifest);
     const totalDistanceKm = trips.reduce((total, trip) => total + estimateTripDistance(trip, options.originCoord || NANJING.coord), 0);
     const datedVisits = items.filter((visit) => Number.isFinite(dateValue(visit?.date)));
     const firstVisit = datedVisits.reduce(
