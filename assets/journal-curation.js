@@ -1,28 +1,16 @@
 (function(){
  'use strict';
- window.createJournalCuration=function({E,node,btn,loadThemeImage,loadCustomThemeImage,selectTheme,chooseCity,removeFilter,togglePinned,sortRating,openRandom,loadMore}){
+ window.createJournalCuration=function({E,node,btn,loadThemeImage,loadCustomThemeImage,selectTheme,removeFilter,togglePinned,sortRating,openRandom,loadMore}){
   const C=window.JOURNAL_CURATION_ENGINE,$=selector=>document.querySelector(selector);
-  const strip=$('#curation-theme-strip'),previous=$('.curation-strip-prev'),next=$('.curation-strip-next');
+  const grid=$('#curation-theme-grid'),allThemes=$('#journal-all-themes');
   const filters=$('#journal-filters'),panel=$('#journal-advanced'),more=$('#journal-more-filters');
   const count=$('#journal-advanced-count'),active=$('#journal-active-filters'),clear=$('#journal-clear-filters');
   const pinned=$('#journal-pinned-only'),rating=$('#journal-rating-sort'),random=$('#journal-random'),continueButton=$('#journal-load-more');
-  const map=window.createJournalCurationMap({chooseCity,node,btn});
   const buttons=new Map();
   let selected='',representatives=new Map(),covers=new Map();
   const observer=window.IntersectionObserver?new IntersectionObserver(entries=>{
    for(const {target,isIntersecting} of entries)if(isIntersecting){observer.unobserve(target);void target.loadPhoto();}
-  },{root:strip,rootMargin:'80px'}):null;
-  function arrows(){
-   previous.hidden=strip.scrollLeft<2;
-   next.hidden=strip.scrollLeft+strip.clientWidth>=strip.scrollWidth-2;
-  }
-  function moveStrip(direction){
-   strip.scrollBy({left:strip.clientWidth*.8*direction,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
-  }
-  function reveal(button){
-   const bounds=strip.getBoundingClientRect(),item=button.getBoundingClientRect();
-   if(item.left<bounds.left||item.right>bounds.right)strip.scrollBy({left:item.left-bounds.left-6,behavior:'instant'});
-  }
+  },{rootMargin:'120px'}):null;
   function setExpanded(open){
    panel.hidden=!open;more.setAttribute('aria-expanded',String(open));
   }
@@ -30,7 +18,6 @@
    const picture=node('span','','curation-theme-picture');
    const fallback=node('span','','ui-icon icon-photo');
    fallback.setAttribute('aria-hidden','true');picture.append(fallback);
-   const checked=node('span','✓','curation-theme-checked');checked.setAttribute('aria-hidden','true');picture.append(checked);
    const button=btn('',()=>selectTheme(selected===id?'':id),'curation-theme-card');
    button.dataset.theme=id;
    button.setAttribute('aria-pressed','false');
@@ -55,13 +42,9 @@
     img.addEventListener('error',()=>img.remove(),{once:true});
     picture.prepend(img);
    };
-   button.addEventListener('focus',()=>reveal(button));
-   buttons.set(id,button);strip.append(button);
+   buttons.set(id,button);grid.append(button);
   }
-  previous.onclick=()=>moveStrip(-1);next.onclick=()=>moveStrip(1);
-  strip.addEventListener('scroll',arrows,{passive:true});
-  if(window.ResizeObserver)new ResizeObserver(arrows).observe(strip);else window.addEventListener('resize',arrows);
-  requestAnimationFrame(arrows);
+  allThemes.onclick=()=>{if(selected)selectTheme('');};
   more.onclick=()=>setExpanded(panel.hidden);
   setExpanded(false);
   pinned.onclick=togglePinned;rating.onclick=sortRating;random.onclick=openRandom;continueButton.onclick=loadMore;
@@ -69,9 +52,10 @@
    if(id===selected&&!focus)return;
    buttons.get(selected)?.setAttribute('aria-pressed','false');
    selected=id;
-   const button=buttons.get(id);
-   button?.setAttribute('aria-pressed','true');
-   requestAnimationFrame(()=>{if(button&&selected===id){reveal(button);if(focus)button.focus({preventScroll:true});}else if(focus)filters.elements.theme.focus({preventScroll:true});});
+   const button=buttons.get(id)||allThemes;
+   allThemes.setAttribute('aria-pressed',String(!id));
+   button.setAttribute('aria-pressed','true');
+   if(focus)requestAnimationFrame(()=>{if(selected===id)button.focus();});
   }
   function drawFilters(f){
    const sortLabel={rating:'评分最高',updated:'最近更新'}[f.sort];
@@ -116,14 +100,12 @@
    applyTheme,
    setRecords(records){representatives=C.representatives(records);refreshImages();},
    setCovers(settings){covers=settings;refreshImages();},
-   drawResults({items,distribution,cityState,limit,ready}){
-    $('#journal-map-toggle').textContent=map.expanded?'收起地图':distribution.groups.length?`查看地图 · ${distribution.groups.length} 座`:'查看地图';
+   drawResults({items,limit,ready}){
     random.disabled=!ready||!items.length;
     continueButton.hidden=!ready||items.length<=limit;
-    map.update(distribution,ready?cityState:'loading');
    },
-   snapshot(){return {more:!panel.hidden,map:map.expanded};},
-   restore(state){setExpanded(Boolean(state?.more));map.restore(state?.map);}
+   snapshot(){return {more:!panel.hidden};},
+   restore(state){setExpanded(Boolean(state?.more));}
   };
  };
 })();

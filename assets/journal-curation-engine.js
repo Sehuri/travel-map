@@ -27,25 +27,14 @@
   }
   return choices;
  }
- function distribution(cities,records){
-  const index=new Map(cities.map(city=>[E.cityIdentity(city.name,city.country),city]));
-  const groups=new Map();
-  let unlocated=0;
-  for(const record of records){
-   const key=E.cityIdentity(record.place.city_name,record.place.country);
-   const city=index.get(key);
-   if(!city){unlocated++;continue;}
-   const coord=city.coord;
-   const located=Array.isArray(coord)&&coord.length===2&&coord.every(Number.isFinite)&&Math.abs(coord[0])<=180&&Math.abs(coord[1])<=90;
-   if(!located)unlocated++;
-   if(!groups.has(key))groups.set(key,{key,city,count:0,located});
-   groups.get(key).count++;
-  }
-  return {groups:[...groups.values()].sort((a,b)=>a.city.name.localeCompare(b.city.name,'zh-CN')||a.city.country.localeCompare(b.city.country,'zh-CN')),unlocated};
+ function countCities(cities,records){
+  const visited=new Set(cities.map(city=>E.cityIdentity(city.name,city.country)));
+  const matches=records.map(record=>E.cityIdentity(record.place.city_name,record.place.country));
+  return new Set(matches.filter(key=>visited.has(key))).size;
  }
  function randomRecord(items,previous,random=Math.random){
   const candidates=items.length>1?items.filter(item=>item.id!==previous):items;
   return candidates[Math.floor(random()*candidates.length)]||null;
  }
- return {batchSize,themeOrder,coverId,results,representatives,distribution,randomRecord};
+ return {batchSize,themeOrder,coverId,results,representatives,countCities,randomRecord};
 });

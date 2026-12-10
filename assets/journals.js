@@ -76,7 +76,10 @@
   document.body.classList.add(mine?'journal-management':'journal-curated');
   document.querySelectorAll('#journal-filters .journal-owner').forEach(n=>n.hidden=!mine||!S.owner);
   if(mine&&!S.owner){form.hidden=true;status('此页面不可用，请返回公开手记。');return;}
-  if(mine)$('#journal-advanced').hidden=false;
+  if(mine){
+   $('#journal-advanced').hidden=false;
+   $('#journal-management-theme').hidden=false;
+  }
   const title=$('#journal-list-title');
   title.textContent=mine?'我的记录':'公开手记';
   for(const id of mine?Object.keys(E.themes):C.themeOrder)themeSelect.add(new Option(E.themes[id],id));
@@ -97,12 +100,6 @@
     img.src=source;
     try{await img.decode();}catch(error){S.releaseMediaURL(source);throw error;}
     return img;
-   },
-   chooseCity(city){
-    cityCountry=city.country;
-    citySelect.value=ensureCityOption(city.name,city.country);
-    form.elements.region.value='';
-    citySelect.focus({preventScroll:true});changeFilters();
    },
    selectTheme(id){chooseTheme(id);},
    removeFilter(key){
@@ -240,7 +237,7 @@
   }
   function chooseTheme(id,focus=false){
    themeSelect.value=id;
-   form.elements.kind.value='';
+   if(id)form.elements.kind.value='';
    curation?.applyTheme(id,focus);
    changeFilters();
   }
@@ -332,7 +329,12 @@
    const heading=node('h3'),titleLink=link(name,'#'),moreLink=link('翻开这篇 →','#');
    heading.append(titleLink);
    const location=mine?[j.place.name,j.place.country,j.place.location]:[j.place.city_name,j.place.name];
-   card.append(coverArea,node('p',[...new Set(location.filter(Boolean))].join(' · ')),heading);
+   const place=node('p',[...new Set(location.filter(Boolean))].join(' · '),'journal-card-place');
+   if(!mine&&place.textContent){
+    const icon=node('span','','ui-icon icon-pin');
+    icon.setAttribute('aria-hidden','true');place.prepend(icon);
+   }
+   card.append(coverArea,place,heading);
    card.append(meta(j),node('p',c.body||'暂无感受文字','journal-excerpt'));
    if(mine)card.append(node('p',`${E.statuses[j.status]} · ${j.visibility==='public'?'公开':'仅自己'}${j.draft&&j.version?' · 有私有修订草稿':''}`,'status-muted'));
    const bottom=node('div','','journal-card-bottom');bottom.append(tags(c),moreLink);
@@ -366,18 +368,14 @@
    const canList=phase==='ready'||phase==='error'&&all.length>0;
    const matching=!canList||pending||unavailable?[]:mine?E.filter(all,f):C.results(all,f);
    items=matching;
-   const distribution=mine?null:C.distribution(cities,matching);
    const ready=canList&&!pending&&!unavailable;
-   curation?.drawResults({items,distribution,cityState,limit:batch,ready});
+   curation?.drawResults({items,limit:batch,ready});
    title.textContent=mine?'我的记录':f.theme?`${E.themes[f.theme]}手记`:'公开手记';
    const count=$('#journal-count');
-   const locality=distribution?.groups.length?` · ${distribution.groups.length} 座城市`:` · ${new Set(matching.map(j=>j.place.id)).size} 个地点`;
+   const locality=mine?` · ${new Set(matching.map(j=>j.place.id)).size} 个地点`
+    :cityState==='ready'?` · ${C.countCities(cities,matching)} 座城市`:'';
    const prefix=themeFailed&&f.theme||phase==='error'?'已读取 ':'';
-   const fullCount=`${prefix}${matching.length} 篇${mine?'':'公开'}手记${locality}`;
-   if(!ready)count.textContent='';
-   else if(mine)count.textContent=fullCount;
-   else count.replaceChildren(node('span',fullCount,'curation-count-desktop'),
-    node('span',`${prefix}${matching.length} 篇${locality}`,'curation-count-mobile'));
+   count.textContent=ready?`${prefix}${matching.length} 篇${mine?'手记':''}${locality}`:'';
    if(phase==='ready'){
     const allUnrated=f.sort==='rating'&&!pinnedOnly&&matching.length&&matching.every(j=>j.content.rating==null);
     status(themeFailed?'部分手记主题暂时无法读取，可重试。':pending?'正在核对所选城市…':allUnrated?'当前范围暂无评分':'',themeFailed);
@@ -389,7 +387,7 @@
    const rendered=mine?matching:matching.slice(0,batch);
    const anchorNode=anchor?[...grid.children].find(n=>n.dataset.journalId!==changedId&&n.getBoundingClientRect().bottom>0&&n.getBoundingClientRect().top<innerHeight):null;
    const savedAnchor=anchorNode?{id:anchorNode.dataset.journalId,top:anchorNode.getBoundingClientRect().top}:null;
-   // Coordinate failures never block the list. Individual covers load near the viewport.
+   // Individual covers load near the viewport.
    const cards=rendered.map(j=>{
     const card=cardFor(j);
     card.querySelectorAll('[data-journal-read]').forEach(a=>a.href=readURL(j));

@@ -20,15 +20,15 @@ test('rating outranks pins and theme rank, and pinned results keep theme rank be
  assert.deepEqual(ids(C.results(records,{theme:'sea',sort:'rating',browse:'pinned'})),['a-main','b-secondary']);
  assert.deepEqual(ids(C.results([...records,records[0]],{theme:'sea'})),['a-main','d-unrated','c-main','b-secondary']);
 });
-test('city distribution and exploration compare the city and country together',()=>{
+test('city counts and exploration compare the city and country together',()=>{
  const cities=[{name:'同名城',country:'中国',coord:[118,31]},{name:'同名城',country:'日本',coord:[138,34]},{name:'无坐标城',country:'中国'}];
  const records=[
   record('a','sea',{city:'同名城'}),record('b','sea',{city:'同名城',country:'日本'}),record('c','sea',{city:'同名城',country:'日本'}),
   record('d','sea',{city:'无坐标城'}),record('e','sea',{city:'同名城',country:'印度尼西亚'}),record('f','sea',{city:null})
  ];
- const {groups,unlocated}=C.distribution(cities,records);
- assert.deepEqual(groups.map(g=>[g.city.name,g.city.country,g.count,g.located]),[['同名城','日本',2,true],['同名城','中国',1,true],['无坐标城','中国',1,false]]);
- assert.equal(unlocated,3);
+ assert.equal(C.countCities(cities,records),3);
+ assert.equal(C.countCities(cities,records.slice(3)),1);
+ assert.equal(C.countCities(cities,records.slice(4)),0);
  assert.deepEqual(E.groupCities(cities,records,'sea').groups.map(g=>g.journals.map(r=>r.id)),[['a'],['b','c'],['d']]);
  assert.deepEqual(E.filter(records,{city:'同名城',cityCountry:'日本'}).map(r=>r.id),['b','c']);
 });

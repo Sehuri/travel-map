@@ -90,31 +90,11 @@ const sdk=`(()=>{
   mediaGatewayRequests++;await route.fulfill({status:404,body:'Legacy gateway unavailable'});return;
  });}
 
- const mapSDK=`(()=>{
-  class Map {
-   constructor(host){this.host=host;window.__journalTestMap=this;}
-   on(name,handler){if(name==='complete')setTimeout(handler,0);}
-   resize(){} addControl(){} destroy(){this.host.replaceChildren();}
-   setFitView(markers){this.fitted=markers.map(marker=>marker.options.position);}
-   setZoomAndCenter(zoom,center){this.center=center;this.zoom=zoom;}
-  }
-  class Marker {
-   constructor(options){this.options=options;}
-   setMap(map){
-    if(map)map.host.append(this.options.content);
-    else this.options.content.remove();
-   }
-  }
-  window.AMap={Map,Marker,ToolBar:class{}};
- })();`;
- let amapUnavailable=false;
- async function mockAmap(context){
-  await context.route('https://webapi.amap.com/maps?*',route=>amapUnavailable
-   ?route.abort():route.fulfill({contentType:'text/javascript',body:mapSDK}));
- }
  try{
   browser=await chromium.launch({headless:true,...process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{}});
-  const context=await browser.newContext({viewport:{width:1440,height:1000}});await context.route('**/assets/vendor/supabase-js/2.57.4/supabase.js',r=>r.fulfill({contentType:'text/javascript',body:sdk}));await context.addInitScript(()=>window.__journalRole='owner');await mockMedia(context,'owner');await mockAmap(context);
+  const context=await browser.newContext({viewport:{width:1440,height:1000}});await context.route('**/assets/vendor/supabase-js/2.57.4/supabase.js',r=>r.fulfill({contentType:'text/javascript',body:sdk}));await context.addInitScript(()=>window.__journalRole='owner');await mockMedia(context,'owner');
+  let mapRequests=0;
+  await context.route('https://webapi.amap.com/maps?*',route=>{mapRequests++;return route.abort();});
   const page=await context.newPage(),errors=[];let unloadWarnings=0;
   async function capture(name){await page.evaluate(()=>{document.activeElement.blur();window.scrollTo({top:0,behavior:'instant'});});await page.waitForTimeout(200);await page.screenshot({path:path.join(out,name),fullPage:true});}
 page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{if(d.type()==='beforeunload')unloadWarnings++;void d.accept();});
@@ -205,7 +185,7 @@ page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{if(d.type()=
   await page.getByRole('button',{name:'撤销',exact:true}).click();await page.getByText('已撤销本次置顶操作。').waitFor();assert(await page.locator('.journal-pin-badge').first().isHidden());
   await page.setViewportSize({width:390,height:844});await menu.click();await page.getByRole('button',{name:'置顶手记',exact:true}).waitFor();await page.screenshot({path:path.join(out,'pin-mobile-menu.png'),animations:'disabled'});await page.getByRole('button',{name:'关闭手记操作'}).click();await page.setViewportSize({width:1440,height:1000});
   await page.goto(`${base}/journals.html?city=宣城`);await page.locator('.journal-card').first().waitFor();
-  await page.locator('[name=theme]').selectOption('river');
+  await page.locator('.curation-theme-card[data-theme=river]').click();
   await page.locator('#journal-more-filters').click();
   await page.locator('[name=sort]').selectOption('rating');await page.locator('#journal-updates-open').click();await page.locator('.journal-update-row').waitFor();assert.equal(await page.locator('.journal-update-row').count(),1);assert.equal(await page.locator('#journal-updates-count').innerText(),'1 篇手记');assert.match(await page.locator('#journal-updates-range').innerText(),/宣城.*川流/);
   await page.screenshot({path:path.join(out,'updates-desktop.png'),animations:'disabled'});for(const width of [1440,1024,834,390,320]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));const box=await page.locator('#journal-updates').boundingBox();assert(box&&Math.abs(box.width-(width<1024?width:480))<2,`panel width ${width}: ${box?.width}`);if(width===390)await page.screenshot({path:path.join(out,'updates-mobile.png'),animations:'disabled'});}
@@ -217,40 +197,34 @@ page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{if(d.type()=
   await page.locator('#journal-more-filters').click();
   await page.locator('[name=region]').selectOption({label:'本地验证地区'});assert.equal(await page.locator('[name=city]').inputValue(),'');await page.locator('[name=city]').selectOption('宣城');assert.equal(await page.locator('[name=region]').inputValue(),'');
   await page.locator('.journal-card h3 a').click();await page.locator('#journal-back').click();await page.locator('.journal-card').first().waitFor();assert.equal(await page.locator('[name=city]').inputValue(),'宣城');
-  // Exploration and the distribution map use the exact city and country together.
+  // The journal list counts the same known cities as exploration without loading a map.
   await serial;await db.exec('reset role');await db.query("update journal_places set country='中国' where id=$1",[stablePlace]);
-  await page.goto(`${base}/journals.html`);
-  const map=page.locator('#journal-result-map'),marker=map.getByRole('button',{name:'宣城 · 1 篇手记'});
-  await marker.waitFor();
-  await page.locator('#journal-result-map[data-map-provider=amap]').waitFor();
-  const coord=await page.evaluate(()=>window.__journalTestMap.center);
-  const expectedCoord=await page.evaluate(async()=>{
-   const city=(await JOURNAL_SERVICE.visitedCities()).find(city=>city.name==='宣城');
-   const position=TRAVEL_MAP_ENGINE.getAmapCoordinate(city);
-   return position[0]!==city.coord[0]?position:null;
-  });
-  assert.deepEqual(coord,expectedCoord);
-  await marker.focus();await page.keyboard.press('Enter');
-  const viewCity=page.getByRole('button',{name:'只看宣城'});
-  await viewCity.waitFor();await page.keyboard.press('Escape');assert(await viewCity.isHidden());
-  await marker.click();await viewCity.click();assert.equal(await page.locator('[name=city]').inputValue(),'宣城');
-  await page.locator('[name=q]').fill('搜索无结果');
-  await page.getByText('当前条件下无匹配城市。').waitFor();assert.equal(await map.locator('.curation-map-dot').count(),0);
-  amapUnavailable=true;
-  await page.setViewportSize({width:390,height:844});
-  let mobileMapRequests=0;
-  page.on('request',request=>{if(request.url().startsWith('https://webapi.amap.com/maps?'))mobileMapRequests++;});
-  await page.goto(`${base}/journals.html`);await page.locator('.journal-card').first().waitFor();
-  const toggleMap=page.locator('#journal-map-toggle');
-  assert.equal(await toggleMap.getAttribute('aria-expanded'),'false');
-  assert.equal(mobileMapRequests,0);
-  await toggleMap.click();await page.getByText('高德地图暂时无法加载',{exact:false}).waitFor();
-  await page.locator('#journal-map-places summary').click();
-  assert(await page.locator('#journal-map-cities').getByRole('button',{name:'宣城 · 1 篇手记'}).isVisible());
-  amapUnavailable=false;
-  await page.locator('#journal-map-retry').click();
-  await page.locator('#journal-result-map[data-map-provider=amap]').waitFor();await marker.waitFor();
-  assert.equal(mobileMapRequests,2);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.goto(`${base}/journals.html?city=宣城`);
+  await page.getByText('1 篇 · 1 座城市',{exact:true}).waitFor();
+  const themes=page.locator('.curation-theme-card'),river=themes.filter({hasText:'川流'});
+  const allThemes=page.getByRole('button',{name:'全部',exact:true});
+  await page.locator('[name=q]').fill('本地验证地点');
+  await river.press('Enter');
+  assert.equal(await river.getAttribute('aria-pressed'),'true');
+  assert.equal(await allThemes.getAttribute('aria-pressed'),'false');
+  assert(await river.evaluate(button=>button.matches(':focus-visible')));
+  await allThemes.press('Space');
+  assert.equal(await allThemes.getAttribute('aria-pressed'),'true');
+  assert.equal(new URL(page.url()).searchParams.get('theme'),null);
+  assert.equal(await page.locator('[name=city]').inputValue(),'宣城');
+  assert.equal(await page.locator('[name=q]').inputValue(),'本地验证地点');
+  assert.equal(await page.locator('#journal-map-panel,#journal-map-toggle,#journal-result-map').count(),0);
+  assert.equal(mapRequests,0,'journal lists do not initialize AMap');
+  assert.match(await page.locator('.desktop-nav a').filter({hasText:/^地图$/}).getAttribute('href'),/index\.html/);
+  assert.equal(await page.locator('.journal-intro #journal-updates-open').count(),1);
+  for(const [width,themeColumns,cardColumns] of [[1469,9,3],[950,6,2],[390,3,1],[320,3,1]]){
+   await page.setViewportSize({width,height:1000});
+   assert.equal(await themes.count(),18);
+   const columns=selector=>page.locator(selector).evaluate(grid=>getComputedStyle(grid).gridTemplateColumns.split(' ').length);
+   assert.equal(await columns('#curation-theme-grid'),themeColumns);
+   assert.equal(await columns('#journal-grid'),cardColumns);
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }
   await page.setViewportSize({width:1440,height:1000});
   await page.goto(`${base}/index.html`,{waitUntil:'commit'});
   await page.locator('.home-theme-explore').click();
@@ -280,7 +254,7 @@ page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{if(d.type()=
   assert(await page.locator('.theme-unlinked .theme-record').isVisible());
   await page.goto(`${base}/journals.html`);await page.locator('.journal-card').first().waitFor();await capture('01-public-list-desktop.png');await page.locator('.journal-card h3 a').first().click();await page.locator('#journal-article h1').waitFor();
   await page.locator('#journal-article .journal-cover button').click();await page.keyboard.press('Escape');await page.waitForFunction(()=>document.activeElement===document.querySelector('#journal-article .journal-cover button'));await page.locator('#journal-edit-link').click();await page.locator('#journal-editor-form').waitFor({state:'visible'});await page.locator('[name=body]').fill('私有修订文字，不应提前泄露');assert.equal(await page.locator('[name=secondary_theme]').inputValue(),'river');await page.locator('[name=secondary_theme]').selectOption('');await page.locator('[name=visibility]').selectOption('private');await page.locator('#save-journal').click();await page.locator('#journal-status').filter({hasText:'草稿已保存'}).waitFor();
-  const publicContext=await browser.newContext();await publicContext.route('**/assets/vendor/supabase-js/2.57.4/supabase.js',r=>r.fulfill({contentType:'text/javascript',body:sdk}));await mockMedia(publicContext,'anon');await mockAmap(publicContext);const visitor=await publicContext.newPage();
+  const publicContext=await browser.newContext();await publicContext.route('**/assets/vendor/supabase-js/2.57.4/supabase.js',r=>r.fulfill({contentType:'text/javascript',body:sdk}));await mockMedia(publicContext,'anon');const visitor=await publicContext.newPage();
   await publicContext.route(url=>/\/photos\/(?!previews\/).*\.jpe?g$/i.test(url.pathname),route=>route.fulfill({status:404}));
   await page.goto(`${base}/journals.html`);
   const openCovers=page.getByRole('button',{name:'设置主题图'}),coverDialog=page.getByRole('dialog',{name:'设置主题图'});
