@@ -13,3 +13,21 @@
 body[data-content-view="hundred"] #main > :not(#hundred-cities){display:none!important}
 #hundred-cities .hundred-hero h1{font-family:inherit;font-size:36px;font-weight:700;line-height:1.3;letter-spacing:0;margin:12px 0}
 body[data-content-view="hundred"]{background:#fff!important}
+
+.hundred-hero { grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); align-items: center; }
+.hundred-progress { border: 0; padding: 0; }
+.hundred-latest { padding: 22px; border-radius: 14px; border: 1px solid #d4e0f5; background: #fff; }
+.hundred-latest > :first-child { margin-top: 0; }
+.hundred-latest h2 { margin: 8px 0; font-size: 30px; }
+.hundred-latest button, .hundred-sync button { border: 0; background: transparent; color: #245bd2; font: inherit; cursor: pointer; min-height: 44px; padding: 0; }
+.hundred-cell.is-latest { border: 2px solid #3268e8; font-weight: 700; }
+.hundred-empty { grid-column: 1 / -1; }
+.hundred-city-details { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 16px; background: #eef4ff; border-radius: 10px; }
+.hundred-city-details dd { margin: 0; }
+.hundred-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 22px; }
+.hundred-actions a { color: #245bd2; }
+.hundred-drawer .hundred-primary { margin: 0; }
+@media (max-width: 600px) {
+  .hundred-latest { margin-top: 20px; }
+  .hundred-drawer { inset: auto 0 0; width: 100%; height: auto; max-height: 86dvh; border-radius: 16px 16px 0 0; }
+}

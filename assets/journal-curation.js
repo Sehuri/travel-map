@@ -1,11 +1,12 @@
 (function(){
  'use strict';
- window.createJournalCuration=function({E,node,btn,loadThemeImage,loadCustomThemeImage,selectTheme,removeFilter,togglePinned,sortRating,openRandom,loadMore}){
+ window.createJournalCuration=function({E,node,btn,loadThemeImage,loadCustomThemeImage,selectTheme,removeFilter,showResults,showAll,showPinned,sortRating,openRandom,loadMore}){
   const C=window.JOURNAL_CURATION_ENGINE,$=selector=>document.querySelector(selector);
   const grid=$('#curation-theme-grid'),allThemes=$('#journal-all-themes');
   const filters=$('#journal-filters'),panel=$('#journal-advanced'),more=$('#journal-more-filters');
   const count=$('#journal-advanced-count'),active=$('#journal-active-filters'),clear=$('#journal-clear-filters');
   const pinned=$('#journal-pinned-only'),rating=$('#journal-rating-sort'),random=$('#journal-random'),continueButton=$('#journal-load-more');
+  const allResults=$('#journal-all-results'),jump=$('#journal-jump-results');
   const buttons=new Map();
   let selected='',representatives=new Map(),covers=new Map();
   const observer=window.IntersectionObserver?new IntersectionObserver(entries=>{
@@ -47,7 +48,8 @@
   allThemes.onclick=()=>{if(selected)selectTheme('');};
   more.onclick=()=>setExpanded(panel.hidden);
   setExpanded(false);
-  pinned.onclick=togglePinned;rating.onclick=sortRating;random.onclick=openRandom;continueButton.onclick=loadMore;
+  allResults.onclick=showAll;pinned.onclick=showPinned;rating.onclick=sortRating;
+  jump.onclick=showResults;random.onclick=openRandom;continueButton.onclick=loadMore;
   function applyTheme(id){
    if(id===selected)return;
    buttons.get(selected)?.setAttribute('aria-pressed','false');
@@ -66,7 +68,9 @@
     ['sort','排序',sortLabel],['browse','',f.browse==='pinned'?'置顶精选':'']
    ];
    const pressed=f.browse==='pinned';
-   pinned.setAttribute('aria-pressed',String(pressed));rating.setAttribute('aria-pressed',String(!pressed&&f.sort==='rating'));
+   pinned.setAttribute('aria-pressed',String(pressed));
+   rating.setAttribute('aria-pressed',String(!pressed&&f.sort==='rating'));
+   allResults.setAttribute('aria-pressed',String(!pressed&&f.sort!=='rating'));
    applyTheme(f.theme||'');
    const focused=document.activeElement?.dataset.removeFilter;
    active.replaceChildren(...info.filter(([, ,value])=>value).map(([key,label,value])=>{
@@ -99,6 +103,8 @@
    setRecords(records){representatives=C.representatives(records);refreshImages();},
    setCovers(settings){covers=settings;refreshImages();},
    drawResults({items,limit,ready}){
+    jump.hidden=!selected||!ready;
+    jump.textContent=items.length?`看 ${items.length} 篇结果`:'查看结果';
     random.disabled=!ready||!items.length;
     continueButton.hidden=!ready||items.length<=limit;
    },

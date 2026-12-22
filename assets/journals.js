@@ -108,12 +108,14 @@
     else form.elements[key].value=key==='sort'?'visit':'';
     changeFilters(true);
    },
-   togglePinned(){
-    pinnedOnly=!pinnedOnly;
-    if(pinnedOnly&&form.elements.sort.value==='rating')form.elements.sort.value='visit';
-    changeFilters(true);
+   showResults,
+   showAll(){pinnedOnly=false;form.elements.sort.value='visit';changeFilters();},
+   showPinned(){
+    pinnedOnly=true;
+    if(form.elements.sort.value==='rating')form.elements.sort.value='visit';
+    changeFilters();
    },
-   sortRating(){pinnedOnly=false;form.elements.sort.value='rating';changeFilters(true);},
+   sortRating(){pinnedOnly=false;form.elements.sort.value='rating';changeFilters();},
    openRandom(){
     let previous;
     try{previous=sessionStorage.getItem('journal-last-random');}catch{}
@@ -238,15 +240,16 @@
   function chooseTheme(id){
    themeSelect.value=id;
    if(id)form.elements.kind.value='';
-   changeFilters(true);
+   changeFilters();
+  }
+  function showResults(){
+   if(mine||updates?.isOpen())return;
+   title.focus({preventScroll:true});
+   title.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
   }
   function changeFilters(toResults=false){
    batch=C.batchSize;
-   void render().then(()=>{
-    if(!toResults||mine||updates?.isOpen())return;
-    title.focus({preventScroll:true});
-    title.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
-   }).catch(failure);
+   void render().then(()=>{if(toResults)showResults();}).catch(failure);
   }
   function resetFilters(keepCity=false){
    const selected=keepCity?citySelect.value:'',country=keepCity?cityCountry:'';
@@ -334,14 +337,16 @@
    }
    const heading=node('h3'),titleLink=link(name,'#'),moreLink=link('翻开这篇 →','#');
    heading.append(titleLink);
-   const location=mine?[j.place.name,j.place.country,j.place.location]:[j.place.city_name,j.place.name];
+   const location=mine?[j.place.name,j.place.country,j.place.location]
+    :[j.place.city_name,j.place.name,c.visit_date||'日期待补充'];
    const place=node('p',[...new Set(location.filter(Boolean))].join(' · '),'journal-card-place');
    if(!mine&&place.textContent){
     const icon=node('span','','ui-icon icon-pin');
     icon.setAttribute('aria-hidden','true');place.prepend(icon);
    }
    card.append(coverArea,place,heading);
-   card.append(meta(j),node('p',c.body||'暂无感受文字','journal-excerpt'));
+   if(mine)card.append(meta(j));
+   card.append(node('p',c.body||'暂无感受文字','journal-excerpt'));
    if(mine)card.append(node('p',`${E.statuses[j.status]} · ${j.visibility==='public'?'公开':'仅自己'}${j.draft&&j.version?' · 有私有修订草稿':''}`,'status-muted'));
    const bottom=node('div','','journal-card-bottom');bottom.append(tags(c),moreLink);
    const themes=themeTags(c,'./journals.html',mine);
@@ -350,7 +355,8 @@
     event.preventDefault();
     const id=new URL(a.href).searchParams.get('theme');chooseTheme(themeSelect.value===id?'':id);
    }));
-   if(mine)card.append(themes);else heading.after(themes);
+   card.append(themes);
+   if(!mine)card.append(node('p',c.rating==null?'未评分':`我的评分 ${c.rating} / 10`,'journal-rating'));
    card.append(bottom);
    for(const [a,role] of [[coverLink,'cover'],[titleLink,'title'],[moreLink,'more']]){
     a.dataset.journalRead=role;
@@ -378,8 +384,7 @@
    curation?.drawResults({items,limit:batch,ready});
    title.textContent=mine?'我的记录':f.theme?`${E.themes[f.theme]}手记`:'公开手记';
    const count=$('#journal-count');
-   const locality=mine?` · ${new Set(matching.map(j=>j.place.id)).size} 个地点`
-    :cityState==='ready'?` · ${C.countCities(cities,matching)} 座城市`:'';
+   const locality=` · ${new Set(matching.map(j=>j.place.id)).size} 个地点`;
    const prefix=themeFailed&&f.theme||phase==='error'?'已读取 ':'';
    count.textContent=ready?`${prefix}${matching.length} 篇${mine?'手记':''}${locality}`:'';
    if(phase==='ready'){

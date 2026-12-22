@@ -201,17 +201,19 @@ page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{if(d.type()=
    const sample=await sharp({create:{width,height,channels:3,background:'#a3c5f0'}}).png().toBuffer();
    return 'data:image/png;base64,'+sample.toString('base64');
   }));
-  // The journal list counts the same known cities as exploration without loading a map.
+  // The journal list counts places within the chosen city without loading a map.
   await serial;await db.exec('reset role');await db.query("update journal_places set country='中国' where id=$1",[stablePlace]);
   await page.goto(`${base}/journals.html?city=宣城`);
-  await page.getByText('1 篇 · 1 座城市',{exact:true}).waitFor();
+  await page.getByText('1 篇 · 1 个地点',{exact:true}).waitFor();
   const themes=page.locator('.curation-theme-card'),river=themes.filter({hasText:'川流'});
-  const allThemes=page.getByRole('button',{name:'全部',exact:true});
+  const allThemes=page.getByRole('button',{name:'全部主题',exact:true});
   await page.locator('[name=q]').fill('本地验证地点');
   await page.waitForFunction(()=>document.activeElement===document.querySelector('[name=q]'));
   await river.press('Enter');
   assert.equal(await river.getAttribute('aria-pressed'),'true');
   assert.equal(await allThemes.getAttribute('aria-pressed'),'false');
+  assert(await river.evaluate(button=>button===document.activeElement));
+  await page.getByRole('button',{name:'看 1 篇结果',exact:true}).click();
   await page.waitForFunction(()=>{
    const title=document.querySelector('#journal-list-title');
    const top=title.getBoundingClientRect().top;

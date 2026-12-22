@@ -96,10 +96,16 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
     await page.waitForSelector('.hundred-cell');
     assert.equal(await page.locator('.hundred-cell').count(),100);
     assert.equal(await page.locator('.hundred-cell.is-lit').count(),59);
+    assert.equal(await page.locator('.hundred-latest h2').innerText(),'宣城');
+    assert.equal(await page.locator('.hundred-cell.is-latest').count(),1);
+    await page.locator('.hundred-latest button').click();
+    assert.equal(await page.locator('#hundred-city-title').innerText(),'宣城');
+    await page.getByRole('button',{name:'关闭',exact:true}).click();
+    await page.waitForFunction(()=>document.activeElement===document.querySelector('.hundred-latest button'));
     await page.locator('.hundred-cell.is-lit').last().click();
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('.hundred-cell.is-lit').last().evaluate(el=>el===document.activeElement),true);
-    for(const width of [390,768,1024,1440]) {
+    for(const width of [320,390,768,1024,1440]) {
       await page.setViewportSize({width,height:1000});
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       await page.evaluate(()=>{document.activeElement.blur();window.scrollTo({top:0,behavior:'instant'});});
@@ -110,6 +116,7 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
     assert.equal(await page.locator('#hundred-city-title').textContent(),'宣城');
     await page.screenshot({path:`${qaDir}/hundred-drawer.png`});
     await page.getByRole('button',{name:'查看城市完整记录',exact:true}).click();
+    await page.locator('#city-dialog').waitFor({state:'visible'});
     assert(await page.locator('.hundred-drawer').isHidden());
     assert.equal(await page.locator('#dialog-title').textContent(),'宣城');
     await page.locator('#dialog-close').click();

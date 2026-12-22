@@ -1,290 +1,276 @@
 (function () {
   "use strict";
 
-  window.initializePhotoCinema = function (photoDetails, visits, journeys, openWall) {
+  window.initializePhotoCinema = function (photos, visits, journeys, openViewer) {
     const root = document.querySelector("#photo-cinema");
-    if (!root) return null;
-
-    const photoImages = window.TRAVEL_PHOTOS;
+    const find = selector => root.querySelector(selector);
+    const images = window.TRAVEL_PHOTOS;
     const number = new Intl.NumberFormat("zh-CN");
-    const photoByUrl = new Map(photoDetails.map(photo => [photo.imageUrl, photo]));
-    if (!photoDetails.length) return null;
-    root.hidden = false;
+    const scope = find("#photo-scope");
+    const citySelect = find("#cinema-city-select");
+    const journeySelect = find("#cinema-journey");
+    const viewButtons = [...root.querySelectorAll("[data-photo-view]")];
+    const wall = find("#travel-photo-wall");
+    const grid = find("#travel-photo-grid");
+    const feature = find("#travel-photo-feature");
+    const more = find("#travel-photo-more");
+    const player = find("#cinema-view");
+    const screen = find("#cinema-screen");
+    const frame = find("#cinema-image");
+    const filmstrip = find("#cinema-filmstrip");
+    const play = find("#cinema-play");
+    const shuffle = find("#cinema-shuffle");
+    const previous = find("#cinema-prev");
+    const next = find("#cinema-next");
+    const empty = find("#travel-photo-empty");
+    const status = find("#cinema-status");
 
-    const slides = [...root.querySelectorAll(".cinema-slide")];
-    const play = root.querySelector("#cinema-play");
-    const count = root.querySelector("#cinema-count");
-    const progress = root.querySelector("#cinema-progress");
-    const status = root.querySelector("#cinema-status");
-    const filmstrip = root.querySelector("#cinema-filmstrip");
-    const chapter = root.querySelector("#cinema-chapter");
-    const journeySelect = root.querySelector("#cinema-journey");
-    const citySelect = root.querySelector("#cinema-city-select");
-    const shuffleButton = root.querySelector("#cinema-shuffle");
     const dates = new Map();
-    (visits || []).forEach(visit => {
-      const values = dates.get(visit.name) || [];
-      if (visit.date && !values.includes(visit.date)) values.push(visit.date);
-      dates.set(visit.name, values);
-    });
-    const formatDate = value => String(value || "").replace(/^(\d{4})-(\d{2})-(\d{2})$/, (_, year, month, day) => `${year}.${month}.${day}`);
-    const allEntries = photoDetails.map(photo => ({ photo, cityName: photo.cityName, date: (dates.get(photo.cityName) || [])[0] || "" }));
-    const cityGroups = new Map();
-    allEntries.forEach(entry => {
-      const group = cityGroups.get(entry.cityName) || [];
-      group.push(entry);
-      cityGroups.set(entry.cityName, group);
-    });
-    const journeyGroups = (journeys || []).map(journey => {
-      const stopByCity = new Map((journey.stops || []).map((stop, position) => [stop.cityName, {
-        date: stop.arrivalDate || "",
-        order: Number(stop.stopOrder ?? position)
-      }]));
+    for (const visit of visits) {
+      if (visit.date && visit.date > (dates.get(visit.name) || "")) dates.set(visit.name, visit.date);
+    }
+    const all = photos.map(photo => ({ photo, cityName: photo.cityName, date: dates.get(photo.cityName) }));
+    const byUrl = new Map(all.map(entry => [entry.photo.imageUrl, entry]));
+    const cities = new Map();
+    for (const entry of all) {
+      if (!cities.has(entry.cityName)) cities.set(entry.cityName, []);
+      cities.get(entry.cityName).push(entry);
+    }
+    const trips = new Map();
+    const photoTrips = new Map();
+    for (const journey of journeys) {
+      const stops = new Map((journey.stops || []).map((stop, index) => [stop.cityName, { stop, index }]));
       const seen = new Set();
-      const entries = (journey.photos || []).flatMap((linkedPhoto, position) => {
-        if (!linkedPhoto.imageUrl || seen.has(linkedPhoto.imageUrl)) return [];
-        seen.add(linkedPhoto.imageUrl);
-        const photo = photoByUrl.get(linkedPhoto.imageUrl);
-        if (!photo) return [];
-        const cityName = linkedPhoto.cityName || photo.cityName;
-        const stop = stopByCity.get(cityName);
+      const entries = (journey.photos || []).flatMap((linked, index) => {
+        const original = byUrl.get(linked.imageUrl);
+        if (!original || seen.has(linked.imageUrl)) return [];
+        seen.add(linked.imageUrl);
+        if (!photoTrips.has(linked.imageUrl)) photoTrips.set(linked.imageUrl, journey.title);
+        const cityName = linked.cityName || original.cityName;
+        const arrival = stops.get(cityName);
         return [{
-          photo: { ...photo, caption: linkedPhoto.caption || photo.caption },
+          photo: { ...original.photo, caption: linked.caption || original.photo.caption },
           cityName,
-          date: stop?.date || journey.startDate || "",
+          date: arrival?.stop.arrivalDate || journey.startDate,
           journeyTitle: journey.title,
-          order: stop?.order ?? Number.MAX_SAFE_INTEGER,
-          photoOrder: Number(linkedPhoto.sortOrder ?? position),
-          position
+          stopOrder: Number(arrival?.stop.stopOrder ?? arrival?.index ?? Number.MAX_SAFE_INTEGER),
+          photoOrder: Number(linked.sortOrder ?? index)
         }];
-      }).sort((a, b) => a.order - b.order || a.photoOrder - b.photoOrder || a.position - b.position);
-      return { journey, entries };
-    }).filter(group => group.entries.length);
-
-    journeyGroups.forEach(({ journey, entries }) => journeySelect.add(new Option(`${journey.title} · ${number.format(entries.length)} 张`, journey.slug)));
-    cityGroups.forEach((entries, city) => citySelect.add(new Option(`${city} · ${number.format(entries.length)} 张`, city)));
-    root.querySelector('[data-cinema-mode="journey"]').disabled = journeyGroups.length === 0;
-
-    function shuffled(items, avoidFirst) {
-      const result = [...items];
-      for (let position = result.length - 1; position > 0; position--) {
-        const other = Math.floor(Math.random() * (position + 1));
-        [result[position], result[other]] = [result[other], result[position]];
-      }
-      if (result.length > 1 && avoidFirst !== undefined && avoidFirst !== null && result[0] === avoidFirst) {
-        [result[0], result[1]] = [result[1], result[0]];
-      }
-      return result;
+      }).sort((a, b) => a.stopOrder - b.stopOrder || a.photoOrder - b.photoOrder);
+      if (entries.length) trips.set(journey.slug, entries);
     }
-    const shuffleByMode = { all: true, journey: false, city: false };
-    let mode = "all";
-    let entries = shuffled(allEntries);
-    let index = 0;
-    let active = -1;
-    let activeEntry = null;
-    let playing = false;
-    let visible = !window.IntersectionObserver;
-    let started = false;
-    let prefetched = "";
-    let loading = false;
+
+    for (const [name, entries] of cities) citySelect.add(new Option(`${name} · ${number.format(entries.length)} 张`, name));
+    for (const [slug, entries] of trips) journeySelect.add(new Option(`${entries[0].journeyTitle} · ${number.format(entries.length)} 张`, slug));
+    scope.querySelector('[value="city"]').disabled = !cities.size;
+    scope.querySelector('[value="journey"]').disabled = !trips.size;
+
+    let view = "wall";
+    let entries = all;
+    let selected = all[0]?.photo.imageUrl;
+    let playback = false;
+    let random = false;
     let timer;
-    let chapterTimer;
-    let request = 0;
+    let wallEntries = [];
+    let rendered = 0;
+    const batchSize = 24;
 
-    function schedule() {
+    const activeIndex = () => Math.max(0, entries.findIndex(entry => entry.photo.imageUrl === selected));
+    const entryTitle = entry => entry.photo.caption || `${entry.cityName}的旅行照片`;
+    const context = entry => entry.journeyTitle || photoTrips.get(entry.photo.imageUrl) || entry.date || "";
+
+    function updatePlayback(nextState = playback) {
+      playback = nextState;
       clearTimeout(timer);
-      if (playing && visible && !document.hidden && !loading && entries.length > 1) {
-        const source = entries[(index + 1) % entries.length].photo.imageUrl;
-        if (!navigator.connection?.saveData && source !== prefetched) {
-          prefetched = source;
-          // Only the next screen-sized frame, and only during playback.
-          void photoImages.loadImage(source);
-        }
-        timer = setTimeout(advance, 6500);
+      play.textContent = playback ? "暂停" : "播放";
+      play.setAttribute("aria-pressed", String(playback));
+      if (playback && !document.hidden && view === "cinema" && entries.length > 1) {
+        timer = setTimeout(() => step(1), 6500);
       }
     }
-    function updatePlayback() {
-      play.textContent = playing ? "暂停" : "播放";
-      play.setAttribute("aria-pressed", String(playing));
-      root.classList.toggle("is-playing", playing && visible && !document.hidden);
-      schedule();
-    }
-    function showChapter(entry) {
-      clearTimeout(chapterTimer);
-      root.querySelector("#cinema-chapter-city").textContent = entry.cityName;
-      root.querySelector("#cinema-chapter-date").textContent = entry.date ? formatDate(entry.date) : entry.journeyTitle || "旅途中的一站";
-      chapter.classList.add("is-visible");
-      chapter.setAttribute("aria-hidden", "false");
-      chapterTimer = setTimeout(() => {
-        chapter.classList.remove("is-visible");
-        chapter.setAttribute("aria-hidden", "true");
-      }, 1100);
-    }
-    function updateFilmstrip() {
-      [...filmstrip.children].forEach((button, position) => {
-        if (position === index) button.setAttribute("aria-current", "true");
-        else button.removeAttribute("aria-current");
-      });
-      const selected = filmstrip.children[index];
-      if (selected) filmstrip.scrollTo({
-        left: selected.offsetLeft - (filmstrip.clientWidth - selected.clientWidth) / 2,
-        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"
-      });
-    }
-    function updateDetails(entry) {
-      count.textContent = `${String(index + 1).padStart(2, "0")} / ${number.format(entries.length)} 张 · ${mode === "all" ? "全部旅行照片" : mode === "journey" ? "旅程照片" : "城市照片"}`;
-      progress.max = entries.length;
-      progress.value = index + 1;
-      root.querySelector("#cinema-context").textContent = entry.journeyTitle || (mode === "city" ? "一座城市的片段" : "旅途中收藏的瞬间");
-      root.querySelector("#cinema-city").textContent = entry.cityName;
-      const cityDates = dates.get(entry.cityName) || [];
-      root.querySelector("#cinema-date").textContent = entry.journeyTitle
-        ? `旅程到访 · ${formatDate(entry.date) || "日期待补充"}`
-        : `到访记录 · ${cityDates.map(formatDate).join(" / ") || "日期待补充"}`;
-      root.querySelector("#cinema-caption").textContent = entry.photo.caption || "有些风景，值得再看一遍。";
-      updateFilmstrip();
-    }
-    async function show(next, options = {}) {
-      if (!entries.length) return;
-      started = true;
-      if (!filmstrip.children.length) renderFilmstrip();
-      clearTimeout(timer);
-      const token = ++request;
-      loading = true;
-      index = (next + entries.length) % entries.length;
+
+    function updatePlayer() {
+      if (view !== "cinema" || !entries.length) return;
+      const index = activeIndex();
       const entry = entries[index];
-      const target = active === 0 ? 1 : 0;
-      status.textContent = "正在打开这一帧回忆…";
-      const loaded = await photoImages.loadImage(entry.photo.imageUrl);
-      if (token !== request) return;
-      loading = false;
-      if (!loaded) {
-        status.textContent = "这张照片暂时未能加载，可以切换下一张。";
-        schedule();
-        return;
-      }
-      const slide = slides[target];
-      const image = slide.querySelector("img");
-      image.decoding = "async";
-      image.src = loaded;
-      image.alt = entry.photo.caption || `${entry.cityName}的旅行照片`;
-      slide.style.setProperty("--photo-background", `url(${JSON.stringify(loaded)})`);
-      slides.forEach(item => { item.classList.remove("is-current"); item.setAttribute("aria-hidden", "true"); });
-      slide.classList.add("is-current");
-      slide.setAttribute("aria-hidden", "false");
-      if (options.chapter || (activeEntry && activeEntry.cityName !== entry.cityName)) showChapter(entry);
-      else {
-        clearTimeout(chapterTimer);
-        chapter.classList.remove("is-visible");
-        chapter.setAttribute("aria-hidden", "true");
-      }
-      active = target;
-      activeEntry = entry;
-      updateDetails(entry);
       status.textContent = "";
-      schedule();
-    }
-    function renderFilmstrip() {
-      filmstrip.replaceChildren();
-      entries.forEach((entry, position) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "cinema-thumb";
-        button.setAttribute("aria-label", `第 ${position + 1} 张：${entry.cityName}${entry.photo.caption ? `，${entry.photo.caption}` : ""}`);
-        const image = document.createElement("img");
-        photoImages.setImage(image, entry.photo.imageUrl, { size: "thumb" });
-        image.alt = "";
-        image.loading = "lazy";
-        image.decoding = "async";
-        image.addEventListener("error", () => {
-          image.hidden = true;
-          const label = document.createElement("span");
-          label.className = "cinema-thumb-unavailable";
-          label.textContent = "暂不可用";
-          button.append(label);
-        }, { once: true });
-        button.append(image);
-        button.addEventListener("click", () => show(position));
-        filmstrip.append(button);
-      });
-      updateFilmstrip();
-    }
-    function sourceEntries() {
-      return mode === "journey"
-        ? journeyGroups.find(group => group.journey.slug === journeySelect.value)?.entries || []
-        : mode === "city" ? cityGroups.get(citySelect.value) || [] : allEntries;
-    }
-    function updateShuffleButton() {
-      const enabled = shuffleByMode[mode];
-      shuffleButton.textContent = `随机播放：${enabled ? "开" : "关"}`;
-      shuffleButton.setAttribute("aria-pressed", String(enabled));
-      root.querySelector("#cinema-scope-note").textContent = enabled
-        ? "照片已打乱，一轮内不重复。"
-        : mode === "journey" ? "按旅程里的城市顺序，放映已关联的照片。"
-          : mode === "city" ? "留在这一座城市，慢慢看完每张照片。"
-            : "从第一张照片开始，重走所有旅途。";
-    }
-    function advance() {
-      if (shuffleByMode[mode] && index === entries.length - 1 && entries.length > 1) {
-        entries = shuffled(sourceEntries(), entries[index]);
-        index = 0;
-        renderFilmstrip();
-        show(0);
-      } else show(index + 1);
-    }
-    function selectMode(nextMode) {
-      if (nextMode === "journey" && !journeyGroups.length) return;
-      mode = nextMode;
-      playing = false;
-      updatePlayback();
-      entries = shuffleByMode[mode] ? shuffled(sourceEntries()) : [...sourceEntries()];
-      root.querySelectorAll("[data-cinema-mode]").forEach(button => {
-        button.setAttribute("aria-pressed", String(button.dataset.cinemaMode === mode));
-      });
-      root.querySelector("#cinema-journey-wrap").hidden = mode !== "journey";
-      root.querySelector("#cinema-city-wrap").hidden = mode !== "city";
-      updateShuffleButton();
-      index = 0;
-      renderFilmstrip();
-      show(0, { chapter: mode !== "all" });
+      frame.hidden = false;
+      if (frame.dataset.photoOriginal !== selected) images.setImage(frame, selected, { size: "large", loading: "eager" });
+      screen.setAttribute("aria-label", `查看大图 · ${entryTitle(entry)}`);
+      frame.alt = entryTitle(entry);
+      find("#cinema-city").textContent = entry.cityName;
+      find("#cinema-context").textContent = context(entry);
+      find("#cinema-caption").textContent = entry.photo.caption || "";
+      find("#cinema-count").textContent = `${index + 1} / ${number.format(entries.length)} 张`;
+      for (const button of filmstrip.children) {
+        if (button.dataset.photo === selected) button.setAttribute("aria-current", "true");
+        else button.removeAttribute("aria-current");
+      }
+      const thumb = filmstrip.children[index];
+      if (thumb) filmstrip.scrollLeft = thumb.offsetLeft - (filmstrip.clientWidth - thumb.clientWidth) / 2;
     }
 
-    root.querySelectorAll("[data-cinema-mode]").forEach(button => button.addEventListener("click", () => selectMode(button.dataset.cinemaMode)));
-    journeySelect.addEventListener("change", () => selectMode("journey"));
-    citySelect.addEventListener("change", () => selectMode("city"));
-    shuffleButton.addEventListener("click", () => {
-      shuffleByMode[mode] = !shuffleByMode[mode];
-      const currentUrl = activeEntry?.photo.imageUrl;
-      entries = shuffleByMode[mode] ? shuffled(sourceEntries()) : [...sourceEntries()];
-      index = Math.max(0, entries.findIndex(entry => entry.photo.imageUrl === currentUrl));
-      updateShuffleButton();
-      renderFilmstrip();
-      show(index);
-    });
-    play.addEventListener("click", () => { playing = !playing; updatePlayback(); });
-    root.querySelector("#cinema-prev").addEventListener("click", () => show(index - 1));
-    root.querySelector("#cinema-next").addEventListener("click", advance);
-    root.querySelector("#cinema-wall").addEventListener("click", () => { playing = false; updatePlayback(); openWall(); });
-    root.addEventListener("keydown", event => {
-      if (event.target.closest("select")) return;
-      if (event.key === "ArrowLeft") { event.preventDefault(); show(index - 1); }
-      if (event.key === "ArrowRight") { event.preventDefault(); advance(); }
-    });
-    document.addEventListener("visibilitychange", updatePlayback);
-    if (window.IntersectionObserver) new IntersectionObserver(observations => {
-      visible = observations[0].isIntersecting;
-      if (visible && !started) show(0);
+    function choose(entry) {
+      selected = entry.photo.imageUrl;
+      updatePlayer();
       updatePlayback();
-    }, { threshold: .1 }).observe(root);
+    }
 
-    updateShuffleButton();
-    updatePlayback();
-    if (visible) show(0);
+    function step(delta) {
+      if (entries.length > 1) choose(entries[(activeIndex() + delta + entries.length) % entries.length]);
+    }
+
+    function browse(entry, button) {
+      updatePlayback(false);
+      choose(entry);
+      openViewer(entries, selected, button, choose);
+    }
+
+    function thumbnail(entry, size) {
+      const image = document.createElement("img");
+      image.alt = "";
+      images.setImage(image, entry.photo.imageUrl, { size });
+      image.addEventListener("error", () => { image.hidden = true; }, { once: true });
+      return image;
+    }
+
+    function photoButton(entry, size, action) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.photo = entry.photo.imageUrl;
+      button.setAttribute("aria-label", entryTitle(entry));
+      button.append(thumbnail(entry, size));
+      button.addEventListener("click", () => action(entry, button));
+      return button;
+    }
+
+    function appendWall() {
+      const nextBatch = wallEntries.slice(rendered, rendered + batchSize);
+      for (const entry of nextBatch) grid.append(photoButton(entry, "thumb", browse));
+      rendered += nextBatch.length;
+      more.hidden = rendered >= wallEntries.length;
+    }
+
+    function drawWall() {
+      feature.replaceChildren();
+      grid.replaceChildren();
+      rendered = 0;
+      if (!entries.length) return;
+      const current = entries[activeIndex()];
+      wallEntries = entries.filter(entry => entry !== current);
+      const button = photoButton(current, "cover", browse);
+      const details = document.createElement("div");
+      const city = document.createElement("h3");
+      city.textContent = current.cityName;
+      const info = document.createElement("p");
+      info.textContent = context(current);
+      const caption = document.createElement("p");
+      caption.textContent = current.photo.caption || "";
+      details.append(city, info, caption);
+      feature.append(button, details);
+      appendWall();
+    }
+
+    function drawFilmstrip() {
+      filmstrip.replaceChildren(...entries.map(entry => photoButton(entry, "thumb", choose)));
+      updatePlayer();
+    }
+
+    function drawView() {
+      wall.hidden = view !== "wall" || !entries.length;
+      player.hidden = view !== "cinema" || !entries.length;
+      empty.hidden = !!entries.length;
+      find("#travel-photo-reset").hidden = scope.value === "all";
+      find("#travel-photo-count").textContent = `${number.format(entries.length)} 张照片`;
+      for (const button of viewButtons) button.setAttribute("aria-pressed", String(button.dataset.photoView === view));
+      for (const button of [previous, next, play, shuffle]) button.hidden = entries.length < 2;
+      if (view === "wall") drawWall();
+      else drawFilmstrip();
+      updatePlayback(false);
+    }
+
+    function rangeEntries() {
+      if (scope.value === "city") return cities.get(citySelect.value) || [];
+      if (scope.value === "journey") return trips.get(journeySelect.value) || [];
+      return all;
+    }
+
+    function changeRange() {
+      find("#cinema-city-wrap").hidden = scope.value !== "city";
+      find("#cinema-journey-wrap").hidden = scope.value !== "journey";
+      entries = rangeEntries();
+      selected = entries[0]?.photo.imageUrl;
+      random = false;
+      shuffle.setAttribute("aria-pressed", "false");
+      drawView();
+    }
+
+    function switchView(nextView) {
+      if (view === nextView) return;
+      view = nextView;
+      drawView();
+    }
+
+    scope.addEventListener("change", changeRange);
+    citySelect.addEventListener("change", changeRange);
+    journeySelect.addEventListener("change", changeRange);
+    for (const button of viewButtons) button.addEventListener("click", () => switchView(button.dataset.photoView));
+    more.addEventListener("click", () => {
+      const first = rendered;
+      appendWall();
+      grid.children[first]?.focus();
+    });
+    find("#travel-photo-reset").addEventListener("click", () => {
+      scope.value = "all";
+      changeRange();
+      scope.focus();
+    });
+    frame.addEventListener("error", () => {
+      frame.hidden = true;
+      status.textContent = "这张照片暂时无法加载，可查看下一张。";
+    });
+    screen.addEventListener("click", () => browse(entries[activeIndex()], screen));
+    play.addEventListener("click", () => updatePlayback(!playback));
+    previous.addEventListener("click", () => step(-1));
+    next.addEventListener("click", () => step(1));
+    shuffle.addEventListener("click", () => {
+      random = !random;
+      shuffle.setAttribute("aria-pressed", String(random));
+      entries = [...rangeEntries()];
+      if (random) {
+        for (let i = entries.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [entries[i], entries[j]] = [entries[j], entries[i]];
+        }
+      }
+      drawFilmstrip();
+      updatePlayback();
+    });
+    player.addEventListener("keydown", event => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      step(event.key === "ArrowLeft" ? -1 : 1);
+    });
+    document.addEventListener("visibilitychange", () => updatePlayback(false));
+    if (window.IntersectionObserver) new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) updatePlayback(false);
+    }).observe(root);
+
+    const requestedCity = new URLSearchParams(location.search).get("photo-city");
+    if (requestedCity && cities.has(requestedCity)) {
+      scope.value = "city";
+      citySelect.value = requestedCity;
+    }
+    root.hidden = false;
+    changeRange();
+
     return {
-      playAll() {
-        selectMode("all");
-        playing = true;
-        updatePlayback();
+      playAll(city) {
+        scope.value = cities.has(city) ? "city" : "all";
+        if (scope.value === "city") citySelect.value = city;
+        view = "cinema";
+        changeRange();
+        updatePlayback(entries.length > 1);
       }
     };
   };

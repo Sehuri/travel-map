@@ -204,3 +204,24 @@
 @media (max-width: 767px) {
   .journal-list-page #journal-theme-covers-open { padding-inline: 8px; font-size: 13px; }
 }
+
+.journal-management .curation-result-actions { display: none; }
+.journal-list-page .curation-toolbar { grid-template-columns: minmax(0, 1.6fr) minmax(140px, .65fr) auto; }
+.journal-list-page .curation-result-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-inline-start: auto;
+}
+.journal-list-page .curation-shortcuts {
+  flex-wrap: wrap; align-items: center; gap: 3px; padding: 3px;
+  border: 1px solid var(--curation-line); border-radius: 10px;
+}
+.journal-list-page .curation-shortcuts button { border: 0; min-height: 38px; }
+.journal-list-page .curation-shortcuts button[aria-pressed=true],
+.journal-list-page #journal-all-themes[aria-pressed=true] {
+  color: var(--curation-blue); border-color: var(--curation-line); background: var(--curation-soft);
+}
+.journal-list-page #journal-jump-results { color: var(--curation-blue); }
+@media (max-width: 767px) {
+  .journal-list-page .curation-toolbar { grid-template-columns: minmax(0, 1fr) auto; }
+  .journal-list-page .curation-result-actions { margin-inline-start: 0; }
+  .journal-list-page .curation-shortcuts button { padding-inline: 8px; min-height: 44px; }
+}

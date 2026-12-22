@@ -74,6 +74,7 @@
   let syncingHistory = false;
   let lightboxReturnState = null;
   let lightboxReturnFocus = null;
+  let lightboxGallery = null;
   const wishlistEngine = window.TRAVEL_WISHLIST_ENGINE || {};
   const normalizeWishPriority = wishlistEngine.normalizePriority || ((value) => [1, 2, 3].includes(Number(value)) ? Number(value) : 2);
   const wishPriorityMeta = wishlistEngine.priorityMeta || ((value) => ({
@@ -385,12 +386,12 @@
     total.textContent = `${photoDetails.length} 张记忆`;
     const slideshow = document.createElement("button");
     slideshow.type = "button";
-    slideshow.textContent = "▶ 放映全部照片";
+    slideshow.textContent = "放映当前范围";
     slideshow.addEventListener("click", () => {
       statsDialog.close();
       document.querySelector("#photo-cinema").scrollIntoView({ behavior: "smooth", block: "center" });
       const play = document.querySelector("#cinema-play");
-      photoCinema?.playAll();
+      photoCinema?.playAll(filter.value);
       play.focus({ preventScroll: true });
     });
     toolbar.append(label, total, slideshow);
@@ -422,7 +423,9 @@
           focusTarget: button
         };
         statsDialog.close();
-        requestAnimationFrame(() => openLightbox(photo.imageUrl, image.alt));
+        const range = photoDetails.filter(item => !filter.value || item.cityName === filter.value)
+          .map(item => ({ photo: item, cityName: item.cityName }));
+        requestAnimationFrame(() => openPhotoGallery(range, photo.imageUrl, button));
       });
       const caption = document.createElement("figcaption");
       const city = document.createElement("strong");
@@ -2184,21 +2187,69 @@
     guideDialog.showModal();
   }
 
-  function openLightbox(source, alt) {
+  function showLightboxImage(source, alt) {
     const image = document.querySelector("#lightbox-image");
     image.hidden = false;
     document.querySelector("#lightbox-status").hidden = true;
-    lightboxReturnFocus = document.activeElement;
     photoImages.setImage(image, source, { size: "large", loading: "eager" });
     image.alt = alt;
+  }
+
+  function openLightbox(source, alt) {
+    lightboxReturnFocus = document.activeElement;
+    showLightboxImage(source, alt);
     lightbox.showModal();
-    document.querySelector("#lightbox-close").focus();
+    document.querySelector("#lightbox-close").focus({ preventScroll: true });
+  }
+
+  function openPhotoGallery(entries, selected, source, onSelect) {
+    const index = entries.findIndex(entry => entry.photo.imageUrl === selected);
+    if (index < 0) return;
+    const sourceImage = source?.querySelector("img");
+    const origin = sourceImage?.getBoundingClientRect();
+    lightboxGallery = { entries, index, onSelect, scroll: window.scrollY };
+    const item = entries[index];
+    lightbox.classList.add("lightbox--gallery");
+    document.querySelector("#lightbox-range").hidden = false;
+    openLightbox(selected, item.photo.caption || item.cityName);
+    lightboxReturnFocus = source;
+    updateLightboxGallery();
+    if (origin?.width && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const image = document.querySelector("#lightbox-image");
+      const target = image.getBoundingClientRect();
+      const x = origin.left + origin.width / 2 - target.left - target.width / 2;
+      const y = origin.top + origin.height / 2 - target.top - target.height / 2;
+      image.animate([{ transform: `translate(${x}px,${y}px) scale(.85)`, opacity: .45 },
+        { transform: "none", opacity: 1 }], { duration: 180, easing: "ease-out" });
+    }
+  }
+
+  function updateLightboxGallery() {
+    const { entries, index } = lightboxGallery;
+    const { photo, cityName, journeyTitle } = entries[index];
+    document.querySelector("#lightbox-caption").textContent = [cityName, journeyTitle, photo.caption].filter(Boolean).join(" · ");
+    document.querySelector("#lightbox-count").textContent = `${index + 1} / ${entries.length}`;
+    for (const button of lightbox.querySelectorAll(".lightbox-controls button")) button.hidden = entries.length < 2;
+  }
+
+  function stepLightbox(delta) {
+    if (!lightboxGallery || lightboxGallery.entries.length < 2) return;
+    const { entries, index, onSelect } = lightboxGallery;
+    lightboxGallery.index = (index + delta + entries.length) % entries.length;
+    const entry = entries[lightboxGallery.index];
+    showLightboxImage(entry.photo.imageUrl, entry.photo.caption || entry.cityName);
+    updateLightboxGallery();
+    onSelect?.(entry);
   }
 
   function closeLightbox() {
     if (!lightbox.open) return;
     const returnState = lightboxReturnState;
     lightboxReturnState = null;
+    const gallery = lightboxGallery;
+    lightboxGallery = null;
+    lightbox.classList.remove("lightbox--gallery");
+    document.querySelector("#lightbox-range").hidden = true;
     const focusTarget = lightboxReturnFocus;
     lightboxReturnFocus = null;
     lightbox.close();
@@ -2210,6 +2261,7 @@
         returnState.focusTarget?.focus({ preventScroll: true });
       });
     } else if (focusTarget?.isConnected) {
+      if (gallery) window.scrollTo({ top: gallery.scroll, behavior: "instant" });
       focusTarget.focus({ preventScroll: true });
     }
   }
@@ -2411,8 +2463,18 @@
     document.querySelector("#share-city").addEventListener("click", shareCity);
     document.querySelector("#guide-close").addEventListener("click", () => guideDialog.close());
     document.querySelector("#lightbox-close").addEventListener("click", closeLightbox);
+    document.querySelector("#lightbox-prev").addEventListener("click", () => stepLightbox(-1));
+    document.querySelector("#lightbox-next").addEventListener("click", () => stepLightbox(1));
+    lightbox.addEventListener("keydown", event => {
+      if (!lightboxGallery || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+      event.preventDefault();
+      stepLightbox(event.key === "ArrowLeft" ? -1 : 1);
+    });
     lightbox.addEventListener("click", (event) => {
-      if (event.target === lightbox) closeLightbox();
+      if (event.target !== lightbox) return;
+      const rect = lightbox.getBoundingClientRect();
+      if (!lightboxGallery || event.clientX < rect.left || event.clientX > rect.right ||
+          event.clientY < rect.top || event.clientY > rect.bottom) closeLightbox();
     });
     lightbox.addEventListener("cancel", (event) => {
       event.preventDefault();
@@ -2465,8 +2527,17 @@
     initializeHomeTabs();
     initializeDialogs();
     initializeEditorialUI();
-    window.initializeHundredCities({ getVisits: () => uniqueCityVisits(visits), getJourneys: () => journeys, openCity: visit => openCity(visit, { updateUrl: false }) });
-    photoCinema = window.initializePhotoCinema?.(photoDetails, visits, journeys, () => openStatsDetail("photos"));
+    photoCinema = window.initializePhotoCinema?.(photoDetails, visits, journeys, openPhotoGallery);
+    window.initializeHundredCities({
+      getVisits: () => visits,
+      getJourneys: () => journeys,
+      openCity: visit => openCity(visit, { updateUrl: false }),
+      hasPhotos: city => photoDetails.some(photo => photo.cityName === city)
+    });
+    if (location.hash === "#photo-cinema") requestAnimationFrame(() => {
+      document.querySelector("#photo-cinema").scrollIntoView({ behavior: "instant" });
+      highlightSection("photo-cinema");
+    });
     syncCityFromUrl();
   }
 
