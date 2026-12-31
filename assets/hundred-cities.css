@@ -31,3 +31,31 @@ body[data-content-view="hundred"]{background:#fff!important}
   .hundred-latest { margin-top: 20px; }
   .hundred-drawer { inset: auto 0 0; width: 100%; height: auto; max-height: 86dvh; border-radius: 16px 16px 0 0; }
 }
+
+.hundred-cell small {display:flex;width:100%;align-items:center;justify-content:space-between;min-height:16px}
+.hundred-flag {display:block;flex:none;width:18px;height:auto;background:white;border-radius:2px;outline:1px solid #142c5026;pointer-events:none}
+.hundred-cell [data-code="CH"] {width:12px}
+.hundred-plan {max-width:1280px;margin:32px auto;padding:0 24px;color:#20334b}
+.hundred-plan-head,.hundred-plan h2,#hundred-stop-info:not([hidden]) {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.hundred-plan h2 {margin:0;gap:6px;font-size:24px}
+.hundred-plan h2 svg {width:20px}
+.hundred-plan button {font:inherit;color:#245bd2;background:transparent;border:0;cursor:pointer;min-height:44px}
+.hundred-plan-head small {color:#147461}
+.hundred-plan-head button,#hundred-stop-info button {margin-left:auto}
+.hundred-stops {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-top:14px}
+.hundred-stops button {padding:16px;text-align:left;border:1px solid #bedad6;border-radius:12px;color:#155c50;overflow-wrap:anywhere}
+.hundred-stops button:is(:hover,[aria-expanded=true]),#hundred-stop-info {background:#effaf7;border-color:#147461}
+.hundred-stops small {display:block;margin-top:5px}
+.hundred-plan button:focus-visible {outline:3px solid #3268e8;outline-offset:2px}
+#hundred-stop-info {margin-top:12px;padding:16px;border-radius:12px}
+.hundred-plan p {font-size:14px;color:#53667b;margin:10px 0 0}
+@media(max-width:800px){
+  .hundred-grid {grid-template-columns:repeat(5,minmax(0,1fr))}
+  .hundred-stops {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .hundred-plan {padding:0 14px}
+  .hundred-plan-head {display:grid;grid-template-columns:1fr auto;gap:4px}
+  .hundred-plan-head button {grid-area:1/2/3/3}
+  .hundred-cell svg {width:16px}
+  .hundred-cell [data-code="CH"] {width:11px}
+}
+@media(max-width:350px){.hundred-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}

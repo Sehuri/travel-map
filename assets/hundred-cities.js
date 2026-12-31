@@ -93,8 +93,9 @@
       const details = el('dl', '', 'hundred-city-details');
       details.append(el('dt', '首次到访'), el('dd', city.date), el('dt', '到访次数'), el('dd', `${visits.length} 次`));
       dialog.append(exit, el('p', `第 ${index + 1} 座 · 已点亮`, 'hundred-tag'), title);
-      const region = city.region || city.country;
-      if (region && region !== city.name) dialog.append(el('p', region));
+      const region = city.region?.includes(city.country) ? city.region :
+        [city.country, city.region].filter(Boolean).join(' · ');
+      if (region) dialog.append(el('p', region));
       dialog.append(details);
 
       dialog.append(el('h3', '关联旅程'));
@@ -149,6 +150,74 @@
       <a class="hundred-primary" href="./discover.html">去规划下一站 →</a>
     </div>`;
 
+    const codes = new Map([['日本','JP'], ['新加坡','SG'], ['印度尼西亚','ID'], ['瑞士','CH']]);
+    // Static SVG artwork only. The country field selects a key, never markup.
+    const star = '<path d="M0 -4 0.9 -1.24 3.8 -1.24 1.45 .47 2.35 3.24 0 1.53 -2.35 3.24 -1.45 .47 -3.8 -1.24 -.9 -1.24Z"/>';
+    const artwork = {
+      JP: '<circle cx="75" cy="50" r="30" fill="#bc002d"/>',
+      ID: '<path fill="#f00" d="M0 0h150v50H0z"/>',
+      CH: '<path fill="#f00" d="M0 0h32v32H0z"/><path fill="white" d="M13 6h6v7h7v6h-7v7h-6v-7H6v-6h7z"/>',
+      SG: '<path fill="#ef3340" d="M0 0h150v50H0z"/><g fill="white"><path d="M32 5.6a20 20 0 1 0 0 38.8A21 21 0 0 1 32 5.6Z"/>' +
+        [[36,13],[47.4,21.3],[43,34.7],[29,34.7],[24.6,21.3]].map(([x,y]) => `<g transform="translate(${x} ${y})">${star}</g>`).join('') + '</g>'
+    };
+    function flag(code) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', code === 'CH' ? '0 0 32 32' : '0 0 150 100');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.setAttribute('class', 'hundred-flag');
+      svg.dataset.code = code;
+      svg.innerHTML = artwork[code];
+      return svg;
+    }
+
+    function createPlan() {
+      const stops = [
+        ['苏黎世','Zürich','沿利马特河逛老城，走到苏黎世湖边。'],
+        ['因特拉肯','Interlaken','在图恩湖和布里恩茨湖之间，看远处的雪山。'],
+        ['格林德瓦','Grindelwald','从村庄抬头望向艾格峰北壁。'],
+        ['劳特布龙嫩','Lauterbrunnen','沿山谷散步，看施陶巴赫瀑布从崖壁落下。'],
+        ['卢塞恩','Luzern','走过卡佩尔廊桥，再沿湖岸看看老城。']
+      ];
+      const plan = el('section', '', 'hundred-plan');
+      plan.setAttribute('aria-label', '2027 出行计划');
+      plan.innerHTML = `<div class="hundred-plan-head"><h2>2027 · </h2><small>计划前往 ${stops.length} 站</small>
+        <button type="button" aria-controls="hundred-route" aria-expanded="true">收起计划</button></div>
+        <div id="hundred-route"><div class="hundred-stops"></div>
+          <div id="hundred-stop-info" hidden><div aria-live="polite"></div><button type="button">换一站看看 →</button></div>
+          <p>实际到访后点亮，按首次到访时间计入百城。</p></div>`;
+      plan.querySelector('h2').append(flag('CH'), '瑞士');
+      const toggle = plan.querySelector('button');
+      const routeBody = plan.querySelector('#hundred-route');
+      toggle.onclick = () => {
+        routeBody.hidden = !routeBody.hidden;
+        toggle.textContent = routeBody.hidden ? '展开计划' : '收起计划';
+        toggle.setAttribute('aria-expanded', String(!routeBody.hidden));
+      };
+      const info = plan.querySelector('#hundred-stop-info');
+      let selected = -1;
+      function select(index) {
+        selected = index;
+        buttons.forEach((button, i) => button.setAttribute('aria-expanded', String(i === index)));
+        info.hidden = index < 0;
+        if (index < 0) return;
+        const [name, local, text] = stops[index];
+        info.firstElementChild.replaceChildren(el('strong', name + ' · ' + local), el('p', text));
+      }
+      const buttons = stops.map(([name, local], i) => {
+        const button = el('button', '');
+        button.type = 'button';
+        button.append(el('strong', name), el('small', local));
+        button.setAttribute('aria-expanded', 'false');
+        button.setAttribute('aria-controls', info.id);
+        button.onclick = () => select(selected === i ? -1 : i);
+        return button;
+      });
+      plan.querySelector('.hundred-stops').append(...buttons);
+      info.querySelector('button').onclick = () => select((selected + 1) % stops.length);
+      return plan;
+    }
+    panel.querySelector('.hundred-wall').before(createPlan());
+
     const grid = panel.querySelector('.hundred-grid');
     const filters = [...panel.querySelectorAll('.hundred-filters button')];
     function drawWall() {
@@ -159,13 +228,18 @@
         const city = cities[i];
         if ((filter === 'visited' && !city) || (filter === 'pending' && city)) continue;
         const tile = el(city ? 'button' : 'div', '', 'hundred-cell');
-        tile.append(el('small', String(i + 1).padStart(3, '0')), el('span', city?.name || '待点亮'));
+        const number = String(i + 1).padStart(3, '0');
+        const heading = el('small', number);
+        const code = codes.get(city?.country?.trim());
+        if (code) heading.append(flag(code));
+        tile.append(heading, el('span', city?.name || '待点亮'));
         if (city) {
           tile.type = 'button';
           tile.dataset.city = city.name;
           tile.classList.add('is-lit');
           const recent = i === cities.length - 1;
-          tile.setAttribute('aria-label', `第 ${i + 1} 座 ${city.name}${recent ? '，最近点亮' : ''}`);
+          tile.title = [city.country, city.name].filter(Boolean).join(' · ');
+          tile.setAttribute('aria-label', `第 ${number} 座 ${tile.title}${recent ? '，最近点亮' : ''}`);
           if (recent) tile.classList.add('is-latest');
           tile.addEventListener('click', () => summary(city, i, tile));
         }
